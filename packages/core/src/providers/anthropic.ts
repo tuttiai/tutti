@@ -11,6 +11,7 @@ import { logger } from "../logger.js";
 import { ProviderError, AuthenticationError } from "../errors.js";
 import { buildAnthropicPrompt, toTokenUsage } from "./anthropic-request.js";
 import type { AnthropicUsage } from "./anthropic-request.js";
+import { parseToolArgs } from "./tool-args.js";
 
 export interface AnthropicProviderOptions {
   api_key?: string;
@@ -139,7 +140,7 @@ export class AnthropicProvider implements LLMProvider {
             tool: {
               id: block.id,
               name: block.name,
-              input: block.json ? JSON.parse(block.json) : {},
+              input: parseToolArgs(block.json),
             },
           };
           toolBlocks.delete(event.index);

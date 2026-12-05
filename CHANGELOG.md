@@ -4,6 +4,8 @@
 
 ### Fixed
 
+**Cut-off tool-call arguments no longer crash a run** (`core`). The OpenAI provider (chat and stream) and the Anthropic stream called `JSON.parse` on a tool call's arguments unguarded, so a reply cut off at the output limit threw a bare `SyntaxError` that ended the run and was not retried. They now give the call an empty input, as the OpenRouter provider already did, and the tool's schema check reports what is missing. No API changes.
+
 **The docs tests run under a root `npx vitest run`** (`docs`). `docs/` carries its own install, so esbuild could not resolve the `astro/tsconfigs/strict` its `tsconfig.json` extends, and `brand-integration`, `deploy-data-residency` and `human-approvals` failed to load from the repository root. A root `vitest.config.ts` now runs them as their own project, and `docs/vitest.config.ts` does the same for the docs package's own run, both with an empty esbuild tsconfig, since the tests need no TypeScript settings. Every other test file runs as before. No API changes.
 
 ### Security

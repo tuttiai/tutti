@@ -10,6 +10,7 @@ import type {
 import { SecretsManager } from "../secrets.js";
 import { logger } from "../logger.js";
 import { ProviderError, AuthenticationError } from "../errors.js";
+import { parseToolArgs } from "./tool-args.js";
 
 export interface OpenAIProviderOptions {
   /** OpenAI API key. Defaults to OPENAI_API_KEY env var. */
@@ -137,7 +138,7 @@ export class OpenAIProvider implements LLMProvider {
           type: "tool_use",
           id: toolCall.id,
           name: toolCall.function.name,
-          input: JSON.parse(toolCall.function.arguments),
+          input: parseToolArgs(toolCall.function.arguments),
         });
       }
     }
@@ -271,7 +272,7 @@ export class OpenAIProvider implements LLMProvider {
       if (choice.finish_reason) {
         // Yield accumulated tool calls
         for (const tc of toolCalls.values()) {
-          yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: JSON.parse(tc.args || "{}") } };
+          yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: parseToolArgs(tc.args) } };
         }
         switch (choice.finish_reason) {
           case "tool_calls": finishReason = "tool_use"; break;
