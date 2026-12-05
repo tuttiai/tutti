@@ -34,6 +34,7 @@ const StoredInterruptSchema = z.object({
   resolved_at: z.string().datetime().optional(),
   resolved_by: z.string().optional(),
   denial_reason: z.string().optional(),
+  resume_claimed_at: z.string().datetime().optional(),
 });
 
 type StoredInterrupt = z.infer<typeof StoredInterruptSchema>;
@@ -102,6 +103,20 @@ export class FileInterruptStore implements InterruptStore {
     });
   }
 
+  /**
+   * Claim the right to act on a resolved request, once. Synchronous like
+   * `resolve`, so two claims in one process never interleave.
+   */
+  claimResume(interrupt_id: string): Promise<boolean> {
+    return attempt(() => {
+      const existing = this.read(interrupt_id);
+      if (!existing || existing.status === "pending") return false;
+      if (this.claimedAt(interrupt_id) !== undefined) return false;
+      writeFileAtomic(this.path(interrupt_id), JSON.stringify({ ...existing, resume_claimed_at: new Date().toISOString() }));
+      return true;
+    });
+  }
+
   listPending(session_id?: string): Promise<InterruptRequest[]> {
     return attempt(() =>
       this.readAll().filter((r) => r.status === "pending" && (session_id === undefined || r.session_id === session_id)),
@@ -134,6 +149,11 @@ export class FileInterruptStore implements InterruptStore {
       throw new TuttiError(INTERRUPT_RECORD_CORRUPT, `interrupt ${interrupt_id} record is unreadable`, { interrupt_id });
     }
     return revive(stored);
+  }
+
+  /** When the record was claimed, read straight from its file; `read` hides the field. */
+  private claimedAt(interrupt_id: string): string | undefined {
+    return parseRecord(this.path(interrupt_id), interrupt_id)?.resume_claimed_at;
   }
 
   /** Every readable record, oldest first. A corrupt one is skipped with a warning naming its id. */

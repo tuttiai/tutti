@@ -58,6 +58,7 @@ import { Tracing, getCurrentTraceId, setActiveLlmAttributes } from "./telemetry.
 import type { InterruptRequest, InterruptStore } from "./interrupt/index.js";
 import { needsApproval } from "./interrupt/index.js";
 import { budgetFor } from "./interrupt/carried-budget.js";
+import { claimApproval } from "./interrupt/claim.js";
 import { dropWaiter, noteWaiter, takeReplay } from "./interrupt/live-waiters.js";
 import {
   PauseRecorder,
@@ -418,7 +419,11 @@ export class AgentRunner {
     if (pending) {
       this.pendingInterrupts.delete(interrupt_id);
       dropWaiter(this, interrupt_id);
-      if (resolved.status === "approved") {
+      if (!(await claimApproval(this.interruptStore, interrupt_id))) {
+        // Another runtime on the same store already acts on this approval (#132):
+        // stand down without running the tool. The pause outlives this run.
+        pending.reject(new RunAbortedError("the approval was taken over by another runtime"));
+      } else if (resolved.status === "approved") {
         pending.resolve(resolved);
       } else {
         pending.reject(
