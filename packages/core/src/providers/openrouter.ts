@@ -223,12 +223,14 @@ export class OpenRouterProvider implements LLMProvider {
       { id: string; name: string; args: string }
     >();
     let finishReason: StopReason = "end_turn";
+    let usageSent = false;
 
     for await (const chunk of raw) {
       const choice = chunk.choices[0];
 
       if (!choice) {
         if (chunk.usage) {
+          usageSent = true;
           const usage = chunk.usage as OpenAI.CompletionUsage & {
             cost?: number;
           };
@@ -280,6 +282,13 @@ export class OpenRouterProvider implements LLMProvider {
         }
         finishReason = mapFinishReason(choice.finish_reason);
       }
+    }
+
+    // Some OpenAI-compatible servers ignore `include_usage` and never send a
+    // usage chunk. The runner reads the stop reason from it, so without one a
+    // tool call would be treated as the end of the turn and never run.
+    if (!usageSent) {
+      yield { type: "usage", usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: finishReason };
     }
   }
 }
