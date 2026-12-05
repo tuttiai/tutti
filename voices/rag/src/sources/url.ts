@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { assertSafeUrl } from "../utils/url-guard.js";
+import { safeFetch } from "../utils/safe-fetch.js";
 import type { LoadedSource } from "./file.js";
 
 const MAX_BYTES = 25_000_000; // 25 MB
@@ -11,8 +12,7 @@ const MAX_BYTES = 25_000_000; // 25 MB
 export async function loadFromUrl(url: string): Promise<LoadedSource> {
   const parsed = assertSafeUrl(url);
 
-  const response = await fetch(parsed, {
-    redirect: "follow",
+  const response = await safeFetch(parsed, {
     headers: { "User-Agent": "tuttiai-rag/0.1" },
   });
   if (!response.ok) {

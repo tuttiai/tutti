@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createLogger } from "@tuttiai/core";
 import type { Tool, ToolResult } from "@tuttiai/types";
 import { assertSafeUrl } from "../utils/url-guard.js";
+import { safeFetch } from "../utils/safe-fetch.js";
 import { cacheKey, getCached, setCached, FETCH_TTL_MS } from "../cache.js";
 
 const logger = createLogger("tutti-web-sitemap");
@@ -60,8 +61,7 @@ export function createFetchSitemapTool(): Tool<FetchSitemapInput> {
       try {
         const parsed = assertSafeUrl(raw);
 
-        const response = await fetch(parsed, {
-          redirect: "follow",
+        const response = await safeFetch(parsed, {
           headers: { "User-Agent": "tuttiai-web/0.1" },
           signal: AbortSignal.timeout(SITEMAP_TIMEOUT_MS),
         });
