@@ -1753,6 +1753,13 @@ export class AgentRunner {
           if (agentMod) result = agentMod;
         }
 
+        // A tool that returns { is_error: true } instead of throwing carries a
+        // provider's error text, which can echo a credential. Thrown errors are
+        // redacted in the catch below; this covers the returned ones.
+        if (result.is_error === true) {
+          result = { ...result, content: SecretsManager.redact(result.content) };
+        }
+
         logger.debug({ tool: block.name, result: result.content }, "Tool completed");
 
         this.events.emit({
