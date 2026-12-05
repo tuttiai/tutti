@@ -1,10 +1,11 @@
 export class SecretsManager {
   private static redactPatterns = [
     /sk-ant-[a-zA-Z0-9-_]{20,}/g, // Anthropic keys
+    /sk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}/g, // OpenAI project, service-account and admin keys
     /sk-[a-zA-Z0-9]{20,}/g, // OpenAI keys
     /ghp_[a-zA-Z0-9]{36}/g, // GitHub tokens
     /AIza[a-zA-Z0-9-_]{35}/g, // Google API keys
-    /Bearer [a-zA-Z0-9-_.]{20,}/g, // Bearer tokens
+    /Bearer [a-zA-Z0-9\-._~+/]{20,}=*/gi, // Bearer tokens, any case, incl. base64 characters
   ];
 
   static redact(text: string): string {
