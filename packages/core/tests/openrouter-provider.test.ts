@@ -412,5 +412,23 @@ describe("OpenRouterProvider", () => {
       expect(chunks.at(-1)?.type).toBe("usage");
       expect(chunks.at(-1)?.stop_reason).toBe("tool_use");
     });
+
+  it("ends with a usage chunk carrying the stop reason when the server sends no usage chunk", async () => {
+    async function* chunks() {
+      yield {
+        choices: [
+          { index: 0, delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "read", arguments: "{}" } }] }, finish_reason: null },
+        ],
+      };
+      yield { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] };
+    }
+    createSpy.mockResolvedValue(chunks());
+    const provider = new OpenRouterProvider({ api_key: "k" });
+    const out: StreamChunk[] = [];
+    for await (const c of provider.stream(baseRequest)) out.push(c);
+    const last = out.at(-1);
+    expect(last?.type).toBe("usage");
+    expect(last?.stop_reason).toBe("tool_use");
+  });
   });
 });

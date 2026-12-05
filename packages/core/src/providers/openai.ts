@@ -10,6 +10,7 @@ import type {
 import { SecretsManager } from "../secrets.js";
 import { logger } from "../logger.js";
 import { ProviderError, AuthenticationError } from "../errors.js";
+import { parseToolArgs } from "./tool-args.js";
 
 export interface OpenAIProviderOptions {
   /** OpenAI API key. Defaults to OPENAI_API_KEY env var. */
@@ -137,7 +138,7 @@ export class OpenAIProvider implements LLMProvider {
           type: "tool_use",
           id: toolCall.id,
           name: toolCall.function.name,
-          input: JSON.parse(toolCall.function.arguments),
+          input: parseToolArgs(toolCall.function.arguments),
         });
       }
     }
@@ -236,6 +237,7 @@ export class OpenAIProvider implements LLMProvider {
 
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
     let finishReason: StopReason = "end_turn";
+    let usageSent = false;
 
     for await (const chunk of raw) {
       const choice = chunk.choices[0];
@@ -243,6 +245,7 @@ export class OpenAIProvider implements LLMProvider {
       if (!choice) {
         // Final usage-only chunk
         if (chunk.usage) {
+          usageSent = true;
           yield {
             type: "usage",
             usage: { input_tokens: chunk.usage.prompt_tokens, output_tokens: chunk.usage.completion_tokens },
@@ -271,7 +274,7 @@ export class OpenAIProvider implements LLMProvider {
       if (choice.finish_reason) {
         // Yield accumulated tool calls
         for (const tc of toolCalls.values()) {
-          yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: JSON.parse(tc.args || "{}") } };
+          yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: parseToolArgs(tc.args) } };
         }
         switch (choice.finish_reason) {
           case "tool_calls": finishReason = "tool_use"; break;
@@ -280,6 +283,13 @@ export class OpenAIProvider implements LLMProvider {
           default: finishReason = "end_turn";
         }
       }
+    }
+
+    // Some OpenAI-compatible servers ignore `include_usage` and never send a
+    // usage chunk. The runner reads the stop reason from it, so without one a
+    // tool call would be treated as the end of the turn and never run.
+    if (!usageSent) {
+      yield { type: "usage", usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: finishReason };
     }
   }
 }

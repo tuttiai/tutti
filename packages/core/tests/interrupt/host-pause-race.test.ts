@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RunAbortedError } from "../../src/errors.js";
 import type { TuttiRuntime } from "../../src/runtime.js";
 import { createMockProvider, textResponse } from "../helpers/mock-provider.js";
 import { HOUR_MS, freezeHost, wake } from "./host-pause.js";
@@ -65,8 +66,7 @@ describe("a paused host and a second runtime on the same stores", () => {
     expect(peerProvider.chat).toHaveBeenCalledTimes(1);
   });
 
-  // TODO(#132): change back to it() once a resolve that finds the approval already resolved releases no waiter.
-  it.fails("runs the call once when the peer resolves during the freeze and the woken host is resolved again (exposes #132)", async () => {
+  it("runs the call once when the peer resolves during the freeze and the woken host is resolved again (#132)", async () => {
     const stores = memoryStores();
     const { c, frozen, run, approval, peer } = await frozenWithPeer(stores);
 
@@ -74,7 +74,7 @@ describe("a paused host and a second runtime on the same stores", () => {
     await resumed(peer, approval.session_id);
     await wake(2 * HOUR_MS);
     await frozen.resolveInterrupt(approval.interrupt_id, "approved");
-    await run;
+    await expect(run).rejects.toBeInstanceOf(RunAbortedError);
 
     expect(c.danger_tool).toBe(1);
   });
@@ -94,8 +94,7 @@ describe("a paused host and a second runtime on the same stores", () => {
     expect(c.danger_tool).toBe(1);
   });
 
-  // TODO(#132): change back to it() with the case above.
-  it.fails("runs the call once when both hosts resolve at once on wake and the peer's call lands first (exposes #132)", async () => {
+  it("runs the call once when both hosts resolve at once on wake and the peer's call lands first (#132)", async () => {
     const stores = memoryStores();
     const { c, frozen, run, approval, peer } = await frozenWithPeer(stores);
 
@@ -105,7 +104,8 @@ describe("a paused host and a second runtime on the same stores", () => {
       frozen.resolveInterrupt(approval.interrupt_id, "approved"),
     ]);
     await resumed(peer, approval.session_id);
-    await run;
+    // Whichever runtime claims first acts: here the woken host's live run, so the peer stands down.
+    await Promise.allSettled([run]);
 
     expect(c.danger_tool).toBe(1);
   });
