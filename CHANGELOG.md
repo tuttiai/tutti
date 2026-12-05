@@ -4,6 +4,8 @@
 
 ### Fixed
 
+**A token-budget stop leaves no tool call unanswered** (`core`). When `budget.max_tokens` ended a run on a response that asked for tools, the saved session ended with those calls and no results, so the next run on the session was refused by the provider. Each call is now answered with an error result, and no further model call is made after the stop. No API changes.
+
 **The docs tests run under a root `npx vitest run`** (`docs`). `docs/` carries its own install, so esbuild could not resolve the `astro/tsconfigs/strict` its `tsconfig.json` extends, and `brand-integration`, `deploy-data-residency` and `human-approvals` failed to load from the repository root. A root `vitest.config.ts` now runs them as their own project, and `docs/vitest.config.ts` does the same for the docs package's own run, both with an empty esbuild tsconfig, since the tests need no TypeScript settings. Every other test file runs as before. No API changes.
 
 ### Security

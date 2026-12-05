@@ -26,7 +26,7 @@ import type {
 import type { Checkpoint, CheckpointStore } from "./checkpoint/index.js";
 import type { EventBus } from "./event-bus.js";
 import { SecretsManager } from "./secrets.js";
-import { askForFinalAnswer, stoppedMidWork } from "./final-answer.js";
+import { answerUnrunToolCalls, askForFinalAnswer, stoppedMidWork } from "./final-answer.js";
 import { abortable, abortError, raceAbort, throwIfAborted, withSignal } from "./run-abort.js";
 import { scopeFor, toolCallScope } from "./delegation/tool-call-scope.js";
 import { toolInputSchema } from "./tool-schema.js";
@@ -829,6 +829,8 @@ export class AgentRunner {
       // Agentic loop. The try/catch around it only exists to surface the
       // last durable checkpoint on crash — the error itself still
       // propagates so callers see the real failure.
+      // Set when the token budget ends the run: no further, paid, call is made after it.
+      let budgetStopped = false;
       try {
       // Agentic loop
       while (turns < maxTurns) {
@@ -1011,6 +1013,9 @@ export class AgentRunner {
               cost_usd: budget.estimated_cost_usd,
             });
             messages.push({ role: "assistant", content: response.content });
+            // The calls will not run, but the saved history must still answer each of them.
+            answerUnrunToolCalls(messages, response.content, "the token budget was exceeded");
+            budgetStopped = true;
             break;
           }
           if (cfg?.max_tokens) {
@@ -1230,7 +1235,7 @@ export class AgentRunner {
 
       // A limit stopped the agent right after it asked for more tools, so it has
       // said nothing yet. Give it one call to answer from what it already has.
-      if (output.trim() === "" && stoppedMidWork(messages)) {
+      if (!budgetStopped && output.trim() === "" && stoppedMidWork(messages)) {
         logger.warn({ agent: agent.name, session: session.id, turns }, "Run reached its limit before answering; asking for a final answer");
         askForFinalAnswer(messages);
         const finalRequest = withSignal({ model: agent.model, system: baseSystemPrompt, messages, tools: toolDefs.length > 0 ? toolDefs : undefined }, signal);
