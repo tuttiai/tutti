@@ -18,7 +18,17 @@ export class PromptGuard {
     return { safe: found.length === 0, found };
   }
 
-  static wrap(toolName: string, content: string): string {
+  /**
+   * Defuse the wrapper's own markers inside untrusted content. Without this,
+   * a page that contains `[END TOOL RESULT]` closes the wrapper early and the
+   * text after it reads as the model's own turn.
+   */
+  private static neutralise(content: string): string {
+    return content.replace(/\[(END )?TOOL RESULT/gi, "[\u200b$1TOOL RESULT").replace(/\[REMINDER:/gi, "[\u200bREMINDER:");
+  }
+
+  static wrap(toolName: string, rawContent: string): string {
+    const content = this.neutralise(rawContent);
     const scan = this.scan(content);
     if (!scan.safe) {
       return [

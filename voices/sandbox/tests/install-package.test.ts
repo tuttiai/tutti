@@ -1,7 +1,22 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { ToolContext } from "@tuttiai/types";
 import { SessionSandbox } from "../src/sandbox.js";
+import { execute } from "../src/executor.js";
+import type { ExecResult } from "../src/executor.js";
 import { createInstallPackageTool } from "../src/tools/install-package.js";
+
+// Mocked so no test starts npm or reaches the registry. Kept in this file only:
+// vi.mock applies to the whole file and would replace the real executor elsewhere.
+vi.mock("../src/executor.js", () => ({ execute: vi.fn() }));
+
+/** A finished npm install that exited cleanly. */
+const INSTALLED: ExecResult = {
+  stdout: "added 1 package",
+  stderr: "",
+  exit_code: 0,
+  duration_ms: 1,
+  truncated: false,
+};
 
 const ctx: ToolContext = {
   session_id: "test-session",
@@ -13,6 +28,8 @@ let sandbox: SessionSandbox;
 beforeEach(async () => {
   sandbox = new SessionSandbox("install-test-" + Date.now());
   await sandbox.init();
+  vi.mocked(execute).mockReset();
+  vi.mocked(execute).mockResolvedValue(INSTALLED);
 });
 
 afterEach(async () => {
@@ -52,14 +69,10 @@ describe("install_package", () => {
       tool.parameters.parse({ name: "is-odd", manager: "npm" }),
       ctx,
     );
-    // is-odd is tiny and installs fast. The test verifies the tool
-    // doesn't reject the name; the actual npm install may succeed or
-    // fail depending on network/npm availability.
-    if (!result.is_error) {
-      const body = JSON.parse(result.content);
-      expect(body.package).toBe("is-odd");
-      expect(typeof body.duration_ms).toBe("number");
-    }
+    expect(result.is_error).toBeUndefined();
+    const body: unknown = JSON.parse(result.content);
+    expect(body).toMatchObject({ package: "is-odd" });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("allows all packages when no allowlist is set", async () => {
@@ -68,8 +81,12 @@ describe("install_package", () => {
       tool.parameters.parse({ name: "is-odd", manager: "npm" }),
       ctx,
     );
-    // Not blocked by allowlist — either succeeds or fails on network.
+    // Not blocked by an allowlist: the install command is handed to the executor.
     expect(result.content).not.toContain("not in the allowed list");
+    expect(result.is_error).toBeUndefined();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(execute).mock.calls[0]?.[0]).toContain("npm install");
+    expect(vi.mocked(execute).mock.calls[0]?.[0]).toContain("is-odd");
   });
 
   it("defaults manager to npm", () => {
