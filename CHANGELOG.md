@@ -4,6 +4,8 @@
 
 ### Fixed
 
+**An approval resolved on a second runtime no longer runs the tool again** (`@tuttiai/core`, `@tuttiai/server`, #132). Two runtimes on shared stores could both act on one approval: a paused host woken after a peer had already resumed the run ran the approved tool a second time, and so did two hosts told the approval at the same moment. `InterruptStore` gains an optional `claimResume(interrupt_id)`, an atomic once-only claim made before the live run goes on or the paused run is resumed. The loser stands down: a live run rejects with `RunAbortedError` and keeps its pause, a background resume starts nothing. `MemoryInterruptStore`, `PostgresInterruptStore` (a single conditional `UPDATE ... RETURNING` on a new `resume_claimed_at` column, added to an existing table on first use) and the server's `FileInterruptStore` implement it. A custom store without `claimResume` behaves as before. One backwards-compatible addition to a public interface, no removals. A turn with several approvals still claims only the approval that completes it.
+
 **The docs tests run under a root `npx vitest run`** (`docs`). `docs/` carries its own install, so esbuild could not resolve the `astro/tsconfigs/strict` its `tsconfig.json` extends, and `brand-integration`, `deploy-data-residency` and `human-approvals` failed to load from the repository root. A root `vitest.config.ts` now runs them as their own project, and `docs/vitest.config.ts` does the same for the docs package's own run, both with an empty esbuild tsconfig, since the tests need no TypeScript settings. Every other test file runs as before. No API changes.
 
 ### Security

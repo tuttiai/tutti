@@ -68,6 +68,7 @@ export class DurableInterrupts implements InterruptStore {
   resolve: InterruptStore["resolve"] = (id, status, options) => this.inner.resolve(id, status, options);
   listPending: InterruptStore["listPending"] = (session) => this.inner.listPending(session);
   listBySession: InterruptStore["listBySession"] = (session) => this.inner.listBySession(session);
+  claimResume = (id: string): Promise<boolean> => this.inner.claimResume(id);
 }
 
 /** The stores a restart keeps. */
