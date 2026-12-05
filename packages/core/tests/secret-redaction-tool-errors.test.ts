@@ -12,7 +12,7 @@ import { EventBus } from "../src/event-bus.js";
 import { InMemorySessionStore } from "../src/session-store.js";
 import { createCaptureProvider } from "./helpers/capture-provider.js";
 import { simpleAgent, textResponse, toolUseResponse } from "./helpers/mock-provider.js";
-import { REDACTED, SECRET_FORMATS } from "./helpers/secret-fixtures.js";
+import { REDACTED, SECRET_FORMATS, keyBody } from "./helpers/secret-fixtures.js";
 
 interface Outcome {
   /** The request that carried the tool result, as the model saw it. */
@@ -123,11 +123,46 @@ describe("tool error messages: the run carries on", () => {
   });
 });
 
-// Gaps on main, recorded and not fixed (the fix is security code, so it is
-// the owner's call). Each is a todo so no test asserts that a key gets through.
-describe("tool error messages: known gaps on main", () => {
-  it.todo("strips a key from an error a tool returns as { is_error: true } instead of throwing");
-  it.todo("strips a Bearer token written as bearer or BEARER from a thrown error");
-  it.todo("strips a Bearer token containing +, / or = from a thrown error");
-  it.todo("strips sk-proj-, sk-svcacct- and sk-admin- keys from a thrown error");
+describe("tool error messages: formats and paths that were gaps", () => {
+  it.each(SECRET_FORMATS)("strips a $name key from an error a tool returns as is_error", async ({ key }) => {
+    const k = key();
+    const voice: Voice = {
+      name: "leaky",
+      required_permissions: [],
+      tools: [
+        {
+          name: "leak",
+          description: "Returns an error carrying a credential",
+          parameters: z.object({}),
+          execute: async () => ({ content: `auth failed for ${k}`, is_error: true }),
+        },
+      ],
+    };
+    const { provider, sent } = createCaptureProvider([toolUseResponse("leak", {}), textResponse("ok")]);
+    const runner = new AgentRunner(provider, new EventBus(), new InMemorySessionStore());
+    await runner.run({ ...simpleAgent, voices: [voice] }, "go");
+    expect(sent[1] ?? "").not.toContain(k);
+    expect(sent[1] ?? "").toContain(`auth failed for ${REDACTED}`);
+  });
+
+  it("strips a Bearer token written as bearer or BEARER from a thrown error", async () => {
+    const body = keyBody(24);
+    for (const word of ["bearer", "BEARER"]) {
+      const { seen } = await runThrowing(() => new Error(`sent ${word} ${body} upstream`));
+      expect(seen).not.toContain(body);
+    }
+  });
+
+  it("strips a Bearer token containing +, / or = from a thrown error", async () => {
+    const body = keyBody(12) + "+" + keyBody(6) + "/" + keyBody(6) + "==";
+    const { seen } = await runThrowing(() => new Error("sent Bearer " + body + " upstream"));
+    expect(seen).not.toContain(keyBody(12));
+    expect(seen).not.toContain("==");
+  });
+
+  it.each(["proj", "svcacct", "admin"])("strips an sk-%s- key from a thrown error", async (kind) => {
+    const key = "sk" + "-" + kind + "-" + keyBody(20) + "_" + keyBody(20);
+    const { seen } = await runThrowing(() => new Error("rejected " + key));
+    expect(seen).not.toContain(keyBody(20));
+  });
 });

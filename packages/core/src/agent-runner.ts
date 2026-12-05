@@ -58,6 +58,7 @@ import { Tracing, getCurrentTraceId, setActiveLlmAttributes } from "./telemetry.
 import type { InterruptRequest, InterruptStore } from "./interrupt/index.js";
 import { needsApproval } from "./interrupt/index.js";
 import { budgetFor } from "./interrupt/carried-budget.js";
+import { claimApproval } from "./interrupt/claim.js";
 import { dropWaiter, noteWaiter, takeReplay } from "./interrupt/live-waiters.js";
 import {
   PauseRecorder,
@@ -418,7 +419,11 @@ export class AgentRunner {
     if (pending) {
       this.pendingInterrupts.delete(interrupt_id);
       dropWaiter(this, interrupt_id);
-      if (resolved.status === "approved") {
+      if (!(await claimApproval(this.interruptStore, interrupt_id))) {
+        // Another runtime on the same store already acts on this approval (#132):
+        // stand down without running the tool. The pause outlives this run.
+        pending.reject(new RunAbortedError("the approval was taken over by another runtime"));
+      } else if (resolved.status === "approved") {
         pending.resolve(resolved);
       } else {
         pending.reject(
@@ -1774,6 +1779,13 @@ export class AgentRunner {
           if (globalMod) result = globalMod;
           const agentMod = await this.safeHook(() => agentHooks?.afterToolCall?.(hookCtx, block.name, result));
           if (agentMod) result = agentMod;
+        }
+
+        // A tool that returns { is_error: true } instead of throwing carries a
+        // provider's error text, which can echo a credential. Thrown errors are
+        // redacted in the catch below; this covers the returned ones.
+        if (result.is_error === true) {
+          result = { ...result, content: SecretsManager.redact(result.content) };
         }
 
         logger.debug({ tool: block.name, result: result.content }, "Tool completed");
