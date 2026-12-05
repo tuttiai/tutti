@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmailClientWrapper } from "@tuttiai/email";
 import type {
-  EmailMessage,
   ImapClientLike,
   ImapFetchRange,
   ImapMessage,

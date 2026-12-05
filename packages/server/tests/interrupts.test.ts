@@ -83,7 +83,7 @@ describe("GET /interrupts/pending", () => {
       headers: { authorization: `Bearer ${API_KEY}` },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { interrupts: Array<{ tool_name: string; status: string }> };
+    const body = res.json();
     expect(body.interrupts.map((i) => i.tool_name).sort()).toEqual(["t1", "t2"]);
     expect(body.interrupts.every((i) => i.status === "pending")).toBe(true);
   });
@@ -149,10 +149,7 @@ describe("GET /sessions/:sessionId/interrupts", () => {
       headers: { authorization: `Bearer ${API_KEY}` },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      session_id: string;
-      interrupts: Array<{ tool_name: string; status: string; resolved_by?: string }>;
-    };
+    const body = res.json();
     expect(body.session_id).toBe("sess-a");
     expect(body.interrupts.map((i) => i.tool_name)).toEqual(["a", "b"]);
     expect(body.interrupts.map((i) => i.status)).toEqual(["approved", "denied"]);
@@ -213,7 +210,7 @@ describe("POST /interrupts/:id/approve — full agent-loop integration", () => {
         url: "/interrupts/pending",
         headers: { authorization: `Bearer ${API_KEY}` },
       })
-    ).json() as { interrupts: Array<{ interrupt_id: string; tool_name: string }> };
+    ).json();
     expect(pending.interrupts).toHaveLength(1);
     expect(pending.interrupts[0]!.tool_name).toBe("test_tool");
 
@@ -228,12 +225,7 @@ describe("POST /interrupts/:id/approve — full agent-loop integration", () => {
       payload: { resolved_by: "reviewer@example.com" },
     });
     expect(approve.statusCode).toBe(200);
-    const approved = approve.json() as {
-      interrupt_id: string;
-      status: string;
-      resolved_by: string;
-      resolved_at: string;
-    };
+    const approved = approve.json();
     expect(approved.interrupt_id).toBe(interruptId);
     expect(approved.status).toBe("approved");
     expect(approved.resolved_by).toBe("reviewer@example.com");
@@ -242,7 +234,7 @@ describe("POST /interrupts/:id/approve — full agent-loop integration", () => {
     // Run must now complete.
     const runRes = await runPromise;
     expect(runRes.statusCode).toBe(200);
-    const body = runRes.json() as { output: string };
+    const body = runRes.json();
     expect(body.output).toBe("all done");
     expect(executeCount()).toBe(1);
   });
@@ -331,7 +323,7 @@ describe("POST /interrupts/:id/deny — full agent-loop integration", () => {
       payload: { reason: "Wrong recipient", resolved_by: "alex" },
     });
     expect(deny.statusCode).toBe(200);
-    const denied = deny.json() as { status: string; denial_reason: string; resolved_by: string };
+    const denied = deny.json();
     expect(denied.status).toBe("denied");
     expect(denied.denial_reason).toBe("Wrong recipient");
     expect(denied.resolved_by).toBe("alex");
@@ -342,7 +334,7 @@ describe("POST /interrupts/:id/deny — full agent-loop integration", () => {
     // to stay robust to error-mapping tweaks.
     const runRes = await runPromise;
     expect(runRes.statusCode).toBeGreaterThanOrEqual(400);
-    const body = runRes.json() as { message?: string; error?: string };
+    const body = runRes.json();
     const text = JSON.stringify(body);
     expect(text).toContain("Wrong recipient");
 

@@ -11,7 +11,6 @@ import chalk from "chalk";
 import {
   TuttiTracer,
   buildTraceSummaries,
-  type TuttiSpan,
 } from "@tuttiai/telemetry";
 
 // Vitest runs without a TTY, so chalk would otherwise emit plain text
@@ -32,7 +31,6 @@ import {
  * worrying about chalk's exact escape sequences.
  */
 function stripAnsi(s: string): string {
-  // eslint-disable-next-line no-control-regex
   return s.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
@@ -59,7 +57,7 @@ function buildAgentTrace(tracer: TuttiTracer, options: {
   );
   if (options.startedAt) {
     // Override started_at for deterministic sort order in list tests.
-    (root as TuttiSpan).started_at = options.startedAt;
+    (root).started_at = options.startedAt;
   }
 
   const llm = tracer.startSpan(

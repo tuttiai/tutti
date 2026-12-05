@@ -3,6 +3,12 @@ import type { Tool } from "@tuttiai/types";
 
 import { KnowledgeVoice, type KnowledgeFetch } from "../src/index.js";
 
+/** The first call's request body as text, or an empty string when it was not a string. */
+function bodyOf(fetchImpl: { mock: { calls: Array<Parameters<KnowledgeFetch>> } }): string {
+  const body: unknown = fetchImpl.mock.calls[0]?.[1]?.body;
+  return typeof body === "string" ? body : "";
+}
+
 const URL_ = "http://control-plane:4849/agent/v1/deployments/d1/agents/lead/knowledge/";
 const TOKEN = "agent-token-secret";
 
@@ -75,14 +81,14 @@ describe("KnowledgeVoice", () => {
       expect(JSON.parse(result.content)).toEqual(FOUND);
       const init = fetchImpl.mock.calls[0]?.[1];
       expect(init?.method).toBe("POST");
-      expect(JSON.parse(String(init?.body))).toEqual({ query: "refunds", top_k: 5 });
+      expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual({ query: "refunds", top_k: 5 });
     });
 
     it("passes the bases and top_k the model chose, and the configured default otherwise", async () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(200, FOUND));
       const voice = voiceWith(fetchImpl, { default_top_k: 8 });
       await tool(voice, "search_knowledge_bases").execute({ query: "q", bases: ["handbook"] }, CONTEXT);
-      expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({ query: "q", top_k: 8, bases: ["handbook"] });
+      expect(JSON.parse(bodyOf(fetchImpl))).toEqual({ query: "q", top_k: 8, bases: ["handbook"] });
     });
 
     it("says nothing matched rather than returning an empty list", async () => {

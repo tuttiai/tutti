@@ -50,7 +50,7 @@ describe("GET /traces", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { traces: Array<{ trace_id: string; agent_id?: string; total_tokens: number; cost_usd: number | null }> };
+    const body = res.json();
     const summary = body.traces.find((t) => t.trace_id === traceId);
     expect(summary).toBeDefined();
     expect(summary!.agent_id).toBe("researcher");
@@ -75,10 +75,7 @@ describe("GET /traces/:id", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      trace_id: string;
-      spans: Array<{ name: string; kind: string; started_at: string; status: string }>;
-    };
+    const body = res.json();
     expect(body.trace_id).toBe(traceId);
     expect(body.spans.length).toBe(2);
     expect(body.spans.map((s) => s.name).sort()).toEqual([
@@ -97,7 +94,7 @@ describe("GET /traces/:id", () => {
     });
 
     expect(res.statusCode).toBe(404);
-    const body = res.json() as { error: string };
+    const body = res.json();
     expect(body.error).toBe("trace_not_found");
   });
 });

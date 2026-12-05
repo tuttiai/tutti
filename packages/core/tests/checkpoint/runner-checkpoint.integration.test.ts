@@ -79,7 +79,6 @@ describe("AgentRunner — durable checkpoint resume", () => {
     });
     const provider: LLMProvider = {
       chat,
-      // eslint-disable-next-line require-yield
       async *stream(): AsyncGenerator<StreamChunk> {
         throw new Error("streaming not used in this test");
       },

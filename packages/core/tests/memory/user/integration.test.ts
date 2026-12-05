@@ -61,7 +61,7 @@ describe("user memory — injection into system prompt", () => {
 
     // Inspect the actual system prompt sent to the provider.
     expect(provider.chat).toHaveBeenCalledTimes(1);
-    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0]!;
+    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0];
     const sys = req.system!;
 
     expect(sys).toContain("What I remember about you:");
@@ -86,7 +86,7 @@ describe("user memory — injection into system prompt", () => {
       user_id: USER,
     });
 
-    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0]!;
+    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0];
     const sys = req.system!;
     expect(sys).toContain("TypeScript");
     expect(sys).not.toContain("coffee");
@@ -109,7 +109,7 @@ describe("user memory — injection into system prompt", () => {
       { user_id: USER },
     );
 
-    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0]!;
+    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0];
     const sys = req.system!;
     const matchLines = sys.split("\n").filter((l) => l.includes("User fact match-"));
     expect(matchLines).toHaveLength(3);
@@ -125,7 +125,7 @@ describe("user memory — injection into system prompt", () => {
 
     await runner.run(userMemoryAgent(), "Hello"); // no options
 
-    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0]!;
+    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0];
     expect(req.system).not.toContain("What I remember about you:");
     expect(req.system).not.toContain("TypeScript");
   });
@@ -141,7 +141,7 @@ describe("user memory — injection into system prompt", () => {
     // should be fetched or injected.
     await runner.run(simpleAgent, "Hello", undefined, { user_id: USER });
 
-    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0]!;
+    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0];
     expect(req.system).not.toContain("What I remember about you:");
   });
 
@@ -160,7 +160,7 @@ describe("user memory — injection into system prompt", () => {
       { user_id: USER },
     );
 
-    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0]!;
+    const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[0]![0];
     const sys = req.system!;
     const baseIdx = sys.indexOf("BASE_PROMPT_MARKER");
     const memIdx = sys.indexOf("What I remember about you:");
@@ -324,7 +324,7 @@ describe("user memory — auto_infer", () => {
 
     // Extraction call MUST have happened.
     expect(provider.chat).toHaveBeenCalledTimes(2);
-    const extractionCall = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[1]![0]!;
+    const extractionCall = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock.calls[1]![0];
     expect(extractionCall.system).toContain("Extract 0–3 new factual memories");
 
     const stored = await store.list(USER);

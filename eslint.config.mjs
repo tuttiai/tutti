@@ -13,6 +13,8 @@ export default tseslint.config(
       "**/*.d.ts",
       "**/*.js",
       "**/*.mjs",
+      // Sample projects the repo-map tests scan as data, not code we lint.
+      "**/tests/fixtures/**",
     ],
   },
 
@@ -22,6 +24,20 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+
+  // Test files are not in any package tsconfig (those include only src), so
+  // the project service cannot type them. Point them at a dedicated project
+  // that includes every tests/ directory instead.
+  {
+    files: ["packages/*/tests/**/*.ts", "voices/*/tests/**/*.ts"],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: ["./tsconfig.eslint.json"],
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -97,6 +113,20 @@ export default tseslint.config(
   {
     files: ["**/tests/**/*.ts", "**/*.test.ts"],
     rules: {
+      // Test doubles implement async interfaces without awaiting anything.
+      "@typescript-eslint/require-await": "off",
+      // `expect(mock.method)` reads a method off a mock without calling it,
+      // which this rule cannot tell apart from a genuinely unbound method.
+      "@typescript-eslint/unbound-method": "off",
+      // Tests pass async handlers to void-returning hooks (event listeners,
+      // mock implementations) on purpose, to exercise rejection handling.
+      "@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: false }],
+      // Several tests deliberately throw or reject with non-Error values to
+      // prove the code under test normalises them.
+      "@typescript-eslint/only-throw-error": "off",
+      "@typescript-eslint/prefer-promise-reject-errors": "off",
+      // Same `_` convention as src: unused mock parameters keep the signature.
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
       "@typescript-eslint/no-unsafe-assignment": "off",
       "@typescript-eslint/no-unsafe-return": "off",
       "@typescript-eslint/no-unsafe-argument": "off",

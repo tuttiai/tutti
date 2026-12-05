@@ -20,7 +20,6 @@ import type {
   AgentConfig,
   ChatRequest,
   ChatResponse,
-  Tool,
   TuttiEvent,
   Voice,
 } from "@tuttiai/types";

@@ -27,7 +27,6 @@ chalk.level = 1;
 
 /** Strip ANSI colour codes for readable assertions. */
 function stripAnsi(s: string): string {
-  // eslint-disable-next-line no-control-regex
   return s.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
