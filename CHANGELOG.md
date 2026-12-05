@@ -4,6 +4,8 @@
 
 ### Fixed
 
+**OpenAI and OpenRouter streams always end with a usage chunk** (`core`). The runner reads a streamed response's stop reason from the usage chunk. A server that ignores `stream_options.include_usage` sent none, so a streamed tool call was read as `end_turn` and never ran. The providers now yield a zero-usage chunk carrying the stop reason when none arrived. No API changes.
+
 **The docs tests run under a root `npx vitest run`** (`docs`). `docs/` carries its own install, so esbuild could not resolve the `astro/tsconfigs/strict` its `tsconfig.json` extends, and `brand-integration`, `deploy-data-residency` and `human-approvals` failed to load from the repository root. A root `vitest.config.ts` now runs them as their own project, and `docs/vitest.config.ts` does the same for the docs package's own run, both with an empty esbuild tsconfig, since the tests need no TypeScript settings. Every other test file runs as before. No API changes.
 
 ### Security
