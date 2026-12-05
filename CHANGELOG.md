@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**The docs tests run under a root `npx vitest run`** (`docs`). `docs/` carries its own install, so esbuild could not resolve the `astro/tsconfigs/strict` its `tsconfig.json` extends, and `brand-integration`, `deploy-data-residency` and `human-approvals` failed to load from the repository root. A root `vitest.config.ts` now runs them as their own project, and `docs/vitest.config.ts` does the same for the docs package's own run, both with an empty esbuild tsconfig, since the tests need no TypeScript settings. Every other test file runs as before. No API changes.
+
 ### Security
 
 **`install_package` rejects package names that npm or pip would read as an option or as a path outside the sandbox** (`@tuttiai/sandbox`). The name goes unquoted into `npm install --prefix <root> <name>` or `pip install --target <root> <name>`, and the character check let through names such as `-g`, `/etc/x` and `../../pkg`, so a model could pass an option or install from a folder outside the sandbox. Names that start with `-` or `/`, or contain `..`, are now refused with `is_error: true` and the install hint before anything runs, even when they are on `allowed_packages`. Local installs such as `/opt/pkg` or `../pkg`, which worked before, are now refused. Registry names such as `lodash`, `@scope/pkg` and `pkg@1.2.3` are unchanged. No API changes.
