@@ -115,4 +115,20 @@ describe("AnthropicProvider", () => {
       stop_reason: "end_turn",
     });
   });
+
+  it("streams a tool call cut off at max_tokens as an empty input, rather than throwing", async () => {
+    async function* events() {
+      yield { type: "message_start", message: { usage: { input_tokens: 5, output_tokens: 0 } } };
+      yield { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "ping" } };
+      yield { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"x":' } };
+      yield { type: "content_block_stop", index: 0 };
+      yield { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 9 } };
+    }
+    createSpy.mockResolvedValue(events());
+    const provider = new AnthropicProvider({ api_key: "k" });
+    const out: StreamChunk[] = [];
+    for await (const c of provider.stream(baseRequest)) out.push(c);
+    expect(out.find((c) => c.type === "tool_use")?.tool).toEqual({ id: "t1", name: "ping", input: {} });
+    expect(out.at(-1)?.stop_reason).toBe("max_tokens");
+  });
 });

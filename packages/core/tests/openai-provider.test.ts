@@ -131,6 +131,39 @@ describe("OpenAIProvider", () => {
     expect(out.at(-1)?.type).toBe("usage");
   });
 
+  it("passes an empty input for a tool call whose arguments are not valid JSON, rather than throwing", async () => {
+    createSpy.mockResolvedValue({
+      id: "r",
+      choices: [
+        {
+          message: { content: null, tool_calls: [{ id: "call_1", function: { name: "ping", arguments: '{"x":' } }] },
+          finish_reason: "length",
+        },
+      ],
+      usage: baseUsage,
+    });
+    const provider = new OpenAIProvider({ api_key: "k" });
+    const result = await provider.chat(baseRequest);
+    expect(result.content).toContainEqual({ type: "tool_use", id: "call_1", name: "ping", input: {} });
+  });
+
+  it("streams a tool call whose arguments were cut off as an empty input, rather than throwing", async () => {
+    async function* chunks() {
+      yield {
+        choices: [
+          { index: 0, delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "ping", arguments: '{"x":' } }] }, finish_reason: null },
+        ],
+      };
+      yield { choices: [{ index: 0, delta: {}, finish_reason: "length" }] };
+      yield { choices: [], usage: baseUsage };
+    }
+    createSpy.mockResolvedValue(chunks());
+    const provider = new OpenAIProvider({ api_key: "k" });
+    const out: StreamChunk[] = [];
+    for await (const c of provider.stream(baseRequest)) out.push(c);
+    expect(out.find((c) => c.type === "tool_use")?.tool).toEqual({ id: "c1", name: "ping", input: {} });
+  });
+
   it("ends with a usage chunk carrying the stop reason when the server sends no usage chunk", async () => {
     async function* chunks() {
       yield {
