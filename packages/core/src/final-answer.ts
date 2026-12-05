@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@tuttiai/types";
+import type { ChatMessage, ContentBlock } from "@tuttiai/types";
 
 /**
  * The answer an agent owes when a limit stops it mid-work.
@@ -45,4 +45,22 @@ export function askForFinalAnswer(messages: ChatMessage[]): void {
   const last = messages.at(-1);
   if (last === undefined || !Array.isArray(last.content)) return;
   messages[messages.length - 1] = { ...last, content: [...last.content, { type: "text", text: FINAL_ANSWER_REQUEST }] };
+}
+
+/**
+ * Answer every tool call in a response that will not run, so the history a
+ * session keeps never holds a call without its result, which a provider
+ * refuses on the next run.
+ *
+ * @param messages - The run's messages; a user message of error results is appended.
+ * @param content - The assistant response whose tool calls will not run.
+ * @param reason - Why they will not run, given to the model in the results.
+ */
+export function answerUnrunToolCalls(messages: ChatMessage[], content: readonly ContentBlock[], reason: string): void {
+  const results = content.flatMap((block) =>
+    block.type === "tool_use"
+      ? [{ type: "tool_result" as const, tool_use_id: block.id, content: `Tool call not run: ${reason}`, is_error: true }]
+      : [],
+  );
+  if (results.length > 0) messages.push({ role: "user", content: results });
 }

@@ -22,6 +22,7 @@ import { InterruptDeniedError } from "../errors.js";
 import { FileSessionStore } from "../file-session-store.js";
 import { logger } from "../logger.js";
 import { InMemorySessionStore } from "../session-store.js";
+import { claimApproval } from "./claim.js";
 import { queueReplay, resumeOnce } from "./live-waiters.js";
 import { isPauseCheckpoint, planResume, type ArgsParser } from "./pause.js";
 import type { InterruptStore } from "./store.js";
@@ -93,6 +94,12 @@ async function attempt(deps: ResumeDeps, record: InterruptRequest): Promise<void
   }
   if (plan.kind === "invalid") {
     logger.warn(log, "Approval recorded, but the run could not resume: its pause checkpoint cannot be read");
+    return;
+  }
+  // Claimed only now, once there is a run to start: a resume that found nothing to do
+  // must leave the approval for a runtime that can act on it. The store makes this once-only.
+  if (!(await claimApproval(deps.interrupts, record.interrupt_id))) {
+    logger.info(log, "Approval recorded; another runtime already acts on it, so this one does not resume the run");
     return;
   }
   logger.info({ ...log, turn: cp.turn }, "Resuming a paused run from its pause checkpoint");

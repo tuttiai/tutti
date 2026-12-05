@@ -51,7 +51,8 @@ interface InterruptRow {
  *   requested_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  *   resolved_at    TIMESTAMPTZ,
  *   resolved_by    TEXT,
- *   denial_reason  TEXT
+ *   denial_reason  TEXT,
+ *   resume_claimed_at TIMESTAMPTZ
  * );
  * CREATE INDEX idx_tutti_interrupts_pending
  *   ON tutti_interrupts(session_id, requested_at)
@@ -168,6 +169,25 @@ export class PostgresInterruptStore implements InterruptStore {
     return result.rows.map(rowToRequest);
   }
 
+  /**
+   * Claim the right to act on a resolved request, once, across every process
+   * sharing the table. One conditional `UPDATE ... RETURNING`: Postgres
+   * serialises concurrent claims on the row, so exactly one sees it unclaimed.
+   *
+   * @param interrupt_id - The request's id.
+   * @returns `true` for the first claim of a resolved request, `false` for a later one, an unknown id, or a request still pending.
+   */
+  async claimResume(interrupt_id: string): Promise<boolean> {
+    await this.ensureSchema();
+    const result = await this.pool.query<{ id: string }>(
+      "UPDATE " + this.table + " SET resume_claimed_at = NOW() " +
+        "WHERE id = $1 AND status <> 'pending' AND resume_claimed_at IS NULL " +
+        "RETURNING id",
+      [interrupt_id],
+    );
+    return result.rows.length > 0;
+  }
+
   /** Close the connection pool. Call on shutdown. */
   async close(): Promise<void> {
     await this.pool.end();
@@ -193,6 +213,10 @@ export class PostgresInterruptStore implements InterruptStore {
         "resolved_by TEXT, " +
         "denial_reason TEXT" +
         ")",
+    );
+    // Added after the first release, so an existing table gains it.
+    await this.pool.query(
+      "ALTER TABLE " + this.table + " ADD COLUMN IF NOT EXISTS resume_claimed_at TIMESTAMPTZ",
     );
     // Partial index on the pending set — review queues poll this
     // often, and the resolved history can grow without bound.
