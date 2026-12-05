@@ -32,11 +32,9 @@ import {
 // Pin chalk so colour-escape assertions fire in vitest's non-TTY env.
 chalk.level = 1;
 
-/* eslint-disable no-control-regex */
 function stripAnsi(s: string): string {
   return s.replace(/\[[0-9;]*m/g, "");
 }
-/* eslint-enable no-control-regex */
 
 /* ------------------------------------------------------------------ */
 /*  Fixtures                                                           */

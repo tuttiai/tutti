@@ -25,10 +25,7 @@ describe("GET /cost/runs", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      store_missing: boolean;
-      runs: unknown[];
-    };
+    const body = res.json();
     expect(body.store_missing).toBe(true);
     expect(body.runs).toEqual([]);
 
@@ -63,10 +60,7 @@ describe("GET /cost/runs", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      store_missing: boolean;
-      runs: { run_id: string; cost_usd: number }[];
-    };
+    const body = res.json();
     expect(body.store_missing).toBe(false);
     expect(body.runs.map((r) => r.run_id)).toEqual(["new", "old"]);
 
@@ -117,7 +111,7 @@ describe("GET /cost/runs", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { runs: { run_id: string }[] };
+    const body = res.json();
     expect(body.runs.map((r) => r.run_id)).toEqual(["in-window"]);
 
     await app.close();
@@ -150,9 +144,7 @@ describe("GET /cost/budgets", () => {
       headers: authHeaders(),
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      agents: { agent_id: string; daily_total_usd: number | null }[];
-    };
+    const body = res.json();
     expect(body.agents).toHaveLength(1);
     expect(body.agents[0]?.agent_id).toBe(AGENT_NAME);
     expect(body.agents[0]?.daily_total_usd).toBeNull();
@@ -179,13 +171,7 @@ describe("GET /cost/budgets", () => {
       headers: authHeaders(),
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      agents: {
-        agent_id: string;
-        daily_total_usd: number;
-        monthly_total_usd: number;
-      }[];
-    };
+    const body = res.json();
     expect(body.agents[0]?.daily_total_usd).toBeCloseTo(1.25, 5);
     expect(body.agents[0]?.monthly_total_usd).toBeCloseTo(1.25, 5);
     await app.close();
@@ -201,7 +187,7 @@ describe("GET /cost/budgets", () => {
       headers: authHeaders(),
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { agents: unknown[] };
+    const body = res.json();
     expect(body.agents).toHaveLength(1);
     await app.close();
   });
@@ -249,11 +235,7 @@ describe("GET /cost/tools", () => {
       headers: authHeaders(),
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      window_started_at: string;
-      window_span_count: number;
-      tools: { tool_name: string }[];
-    };
+    const body = res.json();
     expect(body.window_span_count).toBeGreaterThan(0);
     expect(typeof body.window_started_at).toBe("string");
     expect(Array.isArray(body.tools)).toBe(true);

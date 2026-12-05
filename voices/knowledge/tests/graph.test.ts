@@ -3,6 +3,12 @@ import type { Tool } from "@tuttiai/types";
 
 import { KnowledgeVoice, type KnowledgeFetch } from "../src/index.js";
 
+/** The first call's request body as text, or an empty string when it was not a string. */
+function bodyOf(fetchImpl: { mock: { calls: Array<Parameters<KnowledgeFetch>> } }): string {
+  const body: unknown = fetchImpl.mock.calls[0]?.[1]?.body;
+  return typeof body === "string" ? body : "";
+}
+
 const URL_ = "http://control-plane:4849/agent/v1/deployments/d1/agents/lead/knowledge/";
 const TOKEN = "agent-token-secret";
 const CONTEXT = { session_id: "s", agent_name: "a" };
@@ -36,13 +42,13 @@ describe("search_knowledge_graph", () => {
     expect(init?.method).toBe("POST");
     expect(init?.redirect).toBe("error");
     expect(init?.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
-    expect(JSON.parse(String(init?.body))).toEqual({ query: "Acme", limit: 8 });
+    expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual({ query: "Acme", limit: 8 });
   });
 
   it("passes on the limit the model chose and returns the entities with a notice that they are data", async () => {
     const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(200, FOUND));
     const result = await graphTool(fetchImpl).execute({ query: "Acme", limit: 3 }, CONTEXT);
-    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({ query: "Acme", limit: 3 });
+    expect(JSON.parse(bodyOf(fetchImpl))).toEqual({ query: "Acme", limit: 3 });
     expect(result.is_error).toBeUndefined();
     const body: { notice: string; entities: unknown[]; mode: string } = JSON.parse(result.content);
     expect(body.entities).toEqual([ACME]);

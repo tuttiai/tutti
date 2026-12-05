@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Octokit } from "@octokit/rest";
 import type { ToolContext } from "@tuttiai/types";
 import { GitHubVoice } from "../src/index.js";
 import { createListIssuesTool } from "../src/tools/list-issues.js";
@@ -40,7 +41,8 @@ function createMockOctokit() {
     search: {
       code: vi.fn(),
     },
-  } as any;
+  // Partial mock: only the endpoints the tools under test call.
+  } as unknown as Octokit;
 }
 
 let octokit: ReturnType<typeof createMockOctokit>;
@@ -185,8 +187,7 @@ describe("list_issues", () => {
   });
 
   it("includes status code on 404 error", async () => {
-    const err = new Error("Not Found");
-    (err as any).status = 404;
+    const err = Object.assign(new Error("Not Found"), { status: 404 });
     octokit.issues.listForRepo.mockRejectedValue(err);
 
     const tool = createListIssuesTool(octokit);
@@ -201,8 +202,7 @@ describe("list_issues", () => {
   });
 
   it("includes rate limit message on 403 error", async () => {
-    const err = new Error("API rate limit exceeded");
-    (err as any).status = 403;
+    const err = Object.assign(new Error("API rate limit exceeded"), { status: 403 });
     octokit.issues.listForRepo.mockRejectedValue(err);
 
     const tool = createListIssuesTool(octokit);
@@ -217,8 +217,7 @@ describe("list_issues", () => {
   });
 
   it("includes auth message on 401 error", async () => {
-    const err = new Error("Bad credentials");
-    (err as any).status = 401;
+    const err = Object.assign(new Error("Bad credentials"), { status: 401 });
     octokit.issues.listForRepo.mockRejectedValue(err);
 
     const tool = createListIssuesTool(octokit);

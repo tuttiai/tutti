@@ -75,7 +75,7 @@ export function heldProvider(responses: ChatResponse[], holdAt: number): HeldPro
       await gate;
     }
     // Safe: createMockProvider's chat always resolves to one of `responses`.
-    return (await inner.chat(...args)) as ChatResponse;
+    return (await inner.chat(...args));
   });
   return { provider: { ...inner, chat }, held, open: () => release() };
 }

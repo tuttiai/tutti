@@ -8,7 +8,6 @@ import {
   registerModelPrice,
 } from "../src/cost.js";
 import { TuttiTracer, getTuttiTracer } from "../src/tracer.js";
-import type { TuttiSpan } from "../src/types.js";
 
 describe("estimateCost", () => {
   it("prices cache reads at a tenth and cache writes at 1.25x of the input rate", () => {
@@ -249,7 +248,7 @@ describe("buildTraceSummaries", () => {
       "agent",
       opts.agent !== undefined ? { agent_id: opts.agent } : {},
     );
-    if (opts.startedAt) (root as TuttiSpan).started_at = opts.startedAt;
+    if (opts.startedAt) (root).started_at = opts.startedAt;
 
     const llm = tracer.startSpan(
       "llm.completion",

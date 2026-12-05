@@ -27,7 +27,6 @@ import {
 chalk.level = 1;
 
 function stripAnsi(s: string): string {
-  // eslint-disable-next-line no-control-regex
   return s.replace(/\u001b\[[0-9;]*m/g, "");
 }
 

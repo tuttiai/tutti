@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "jsx": "preserve",
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true
+  },
+  "include": ["packages/*/tests/**/*.ts", "voices/*/tests/**/*.ts"],
+  "exclude": ["**/node_modules", "**/dist", "**/fixtures"]
+}

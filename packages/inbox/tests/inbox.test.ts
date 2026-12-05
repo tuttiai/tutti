@@ -10,7 +10,7 @@ import type { TuttiRuntime } from "@tuttiai/core";
 // ---------------------------------------------------------------------------
 
 class MockAdapter implements InboxAdapter {
-  readonly platform: "telegram" = "telegram";
+  readonly platform = "telegram" as const;
   handler?: InboxMessageHandler;
   send = vi.fn(async (_chatId: string, _reply: InboxReply): Promise<void> => {});
   stop = vi.fn(async (): Promise<void> => {});
