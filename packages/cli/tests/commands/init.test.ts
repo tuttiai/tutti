@@ -1,8 +1,16 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
+
+// The real logger pulls in all of @tuttiai/core (pino and its transports). That
+// cold import used to run inside the first test and blew its timeout on a
+// loaded host, so the logger is mocked and init.js is imported once at load,
+// outside any test's clock.
+vi.mock("../../src/logger.js", () => ({ logger: { error: vi.fn() } }));
+
+const { initCommand } = await import("../../src/commands/init.js");
 
 const originalCwd = process.cwd;
 const originalExit = process.exit;
@@ -22,9 +30,7 @@ afterEach(() => {
 });
 
 describe("initCommand", () => {
-  it("creates all expected files in the project directory", { timeout: 15_000 }, async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
+  it("creates all expected files in the project directory", async () => {
     await initCommand("my-project", "minimal");
 
     const projectDir = join(testDir, "my-project");
@@ -45,8 +51,6 @@ describe("initCommand", () => {
   });
 
   it("writes valid JSON in package.json", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("json-test", "minimal");
 
     const pkgPath = join(testDir, "json-test", "package.json");
@@ -62,8 +66,6 @@ describe("initCommand", () => {
   });
 
   it("writes valid JSON in tsconfig.json", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("tsconfig-test", "minimal");
 
     const tscPath = join(testDir, "tsconfig-test", "tsconfig.json");
@@ -74,8 +76,6 @@ describe("initCommand", () => {
   });
 
   it("writes a valid tutti.score.ts with defineScore import", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("score-test", "minimal");
 
     const scorePath = join(testDir, "score-test", "tutti.score.ts");
@@ -87,8 +87,6 @@ describe("initCommand", () => {
   });
 
   it("writes a tutti.score.ts that defaults to claude-sonnet-5-5", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("model-test", "minimal");
 
     const scorePath = join(testDir, "model-test", "tutti.score.ts");
@@ -99,8 +97,6 @@ describe("initCommand", () => {
   });
 
   it("writes .env.example with ANTHROPIC_API_KEY placeholder", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("env-test", "minimal");
 
     const envPath = join(testDir, "env-test", ".env.example");
@@ -110,8 +106,6 @@ describe("initCommand", () => {
   });
 
   it("writes .gitignore that excludes .env", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("git-test", "minimal");
 
     const gitignorePath = join(testDir, "git-test", ".gitignore");
@@ -122,8 +116,6 @@ describe("initCommand", () => {
   });
 
   it("writes README with the project name", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("readme-test", "minimal");
 
     const readmePath = join(testDir, "readme-test", "README.md");
@@ -134,8 +126,6 @@ describe("initCommand", () => {
   });
 
   it("exits with code 1 if directory already exists", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     mkdirSync(join(testDir, "existing-dir"));
 
     let exitCode: number | undefined;
@@ -151,8 +141,6 @@ describe("initCommand", () => {
   });
 
   it("does not create files outside the project directory", async () => {
-    const { initCommand } = await import("../../src/commands/init.js");
-
     await initCommand("sandboxed", "minimal");
 
     expect(existsSync(join(testDir, "sandboxed"))).toBe(true);
