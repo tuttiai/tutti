@@ -1311,6 +1311,7 @@ export class AgentRunner {
       if (durableEnabled) await refuseIfMovedOn(this.sessions, session.id, startMark);
       writeBack(this.sessions, session, messages);
       await this.clearPause(session.id, durableEnabled);
+      if (durableEnabled) await this.dropCompletedCheckpoints(session.id);
 
       logger.info(
         { agent: agent.name, session: session.id, turns, usage: totalUsage },
@@ -1567,6 +1568,23 @@ export class AgentRunner {
       logger.warn(
         { session: session_id, error: err instanceof Error ? err.message : String(err) },
         "Could not delete the run's pause checkpoint",
+      );
+    }
+  }
+
+  /**
+   * Drop a completed durable run's checkpoints. They exist to resume a run that
+   * did not finish; left behind, the session's next run would restore them and
+   * drop its own input (#153). A failed or aborted run keeps them. Best-effort.
+   */
+  private async dropCompletedCheckpoints(session_id: string): Promise<void> {
+    if (!this.checkpointStore) return;
+    try {
+      await this.checkpointStore.delete(session_id);
+    } catch (err) {
+      logger.warn(
+        { session: session_id, error: err instanceof Error ? err.message : String(err) },
+        "Could not delete the completed run's checkpoints",
       );
     }
   }
