@@ -1,46 +1,40 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { afterAll, afterEach, describe, it, expect, vi } from "vitest";
 import type { ToolContext } from "@tuttiai/types";
-import { PlaywrightVoice } from "../src/index.js";
-import { BrowserManager } from "../src/browser.js";
-import { createNavigateTool } from "../src/tools/navigate.js";
-import { createScreenshotTool } from "../src/tools/screenshot.js";
-import { createGetTextTool } from "../src/tools/get-text.js";
-import { createGetPageContentTool } from "../src/tools/get-page-content.js";
-import { createCheckElementTool } from "../src/tools/check-element.js";
-import { createGetAttributeTool } from "../src/tools/get-attribute.js";
-import { createEvaluateTool } from "../src/tools/evaluate.js";
-import { createScrollTool } from "../src/tools/scroll.js";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { existsSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { createFakePage } from "./mocks/fake-page.js";
+
+// The launcher is mocked so no test needs a Chromium binary: Playwright's
+// real browser is only an output boundary here, and each tool's own logic
+// (arguments, formatting, error mapping) is what these tests cover.
+const launch = vi.fn();
+vi.mock("playwright", () => ({ chromium: { launch } }));
+
+const { PlaywrightVoice } = await import("../src/index.js");
+const { BrowserManager } = await import("../src/browser.js");
+const { createNavigateTool } = await import("../src/tools/navigate.js");
+const { createScreenshotTool } = await import("../src/tools/screenshot.js");
+const { createGetTextTool } = await import("../src/tools/get-text.js");
+const { createGetPageContentTool } = await import("../src/tools/get-page-content.js");
+const { createCheckElementTool } = await import("../src/tools/check-element.js");
+const { createGetAttributeTool } = await import("../src/tools/get-attribute.js");
+const { createEvaluateTool } = await import("../src/tools/evaluate.js");
+const { createScrollTool } = await import("../src/tools/scroll.js");
 
 const ctx: ToolContext = { session_id: "test", agent_name: "test" };
+const TEST_URL = "https://example.test/";
 
-// Shared browser for integration tests — reused across all tests
 const browser = new BrowserManager({ headless: true });
 
-// UrlSanitizer blocks data: URLs, so we serve the test fixture over real http
-// from a localhost server bound to an OS-assigned port.
-let server: Server;
-let TEST_URL = "";
-
-beforeAll(async () => {
-  server = createServer((_req, res) => {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(TEST_HTML);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  TEST_URL = `http://127.0.0.1:${port}/`;
-});
+launch.mockImplementation(async () => ({
+  newPage: async () => createFakePage(),
+  close: async () => undefined,
+}));
 
 afterAll(async () => {
   await browser.close();
-  await new Promise<void>((resolve, reject) =>
-    server.close((err) => (err ? reject(err) : resolve())),
-  );
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
 });
 
 // ---------------------------------------------------------------------------
@@ -74,22 +68,6 @@ describe("PlaywrightVoice", () => {
     expect(typeof voice.teardown).toBe("function");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Integration tests — real browser on a data: URL
-// ---------------------------------------------------------------------------
-
-const TEST_HTML = `<!doctype html>
-<html>
-<head><title>Test Page</title></head>
-<body>
-  <h1 id="heading">Hello Tutti</h1>
-  <p class="info">This is a test page.</p>
-  <a id="link" href="https://tutti-ai.com">Visit Tutti</a>
-  <input id="name" type="text" value="old value" />
-  <button id="btn">Click Me</button>
-</body>
-</html>`;
 
 describe("navigate", () => {
   it("navigates to a URL and returns title", async () => {
@@ -225,19 +203,15 @@ describe("scroll", () => {
 });
 
 describe("screenshot", () => {
-  it("takes a screenshot and saves to file", async () => {
-    const path = join(tmpdir(), `tutti-pw-test-${Date.now()}.png`);
+  it("asks the page for a screenshot at the given path", async () => {
+    const path = "/tmp/tutti-pw-test.png";
     const tool = createScreenshotTool(browser);
-    const result = await tool.execute(
-      tool.parameters.parse({ path }),
-      ctx,
-    );
+    const result = await tool.execute(tool.parameters.parse({ path }), ctx);
 
     expect(result.is_error).toBeUndefined();
     expect(result.content).toContain("Screenshot saved");
-    expect(existsSync(path)).toBe(true);
-
-    // Cleanup
-    unlinkSync(path);
+    expect(result.content).toContain("1280x720");
+    const page = await browser.getPage();
+    expect(page.screenshot).toHaveBeenCalledWith(expect.objectContaining({ path }));
   });
 });
