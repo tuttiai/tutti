@@ -3,13 +3,12 @@ import type { Tool } from "@tuttiai/types";
 import type { WhatsAppClient } from "../index.js";
 import { guardClient } from "../utils/guard.js";
 import { whatsappErrorMessage } from "../utils/format.js";
+import { E164_DIGITS, E164_MESSAGE } from "../utils/schemas.js";
 
 const parameters = z.object({
   to: z
     .string()
-    .min(8)
-    .max(20)
-    .regex(/^\d+$/, "Recipient must be a phone number in E.164 form WITHOUT a leading +.")
+    .regex(E164_DIGITS, E164_MESSAGE)
     .describe(
       "Recipient phone number in E.164 form, no leading + (e.g. '14155552671'). The user's WhatsApp number, not the bot's.",
     ),
@@ -17,6 +16,7 @@ const parameters = z.object({
     .string()
     .min(1)
     .max(4096)
+    .refine((t) => t.trim().length > 0, "Message text must not be blank.")
     .describe("Plain-text body. WhatsApp caps at 4096 chars per message."),
 });
 
@@ -33,11 +33,15 @@ export function createSendTextMessageTool(
       const blocked = guardClient(client);
       if (blocked) return blocked;
       if (client.kind !== "ready") return { content: "unreachable", is_error: true };
+      const checked = parameters.safeParse(input);
+      if (!checked.success) {
+        return { content: `Invalid input, nothing was sent: ${checked.error.issues.map((i) => i.message).join("; ")}`, is_error: true };
+      }
       try {
         const res = await client.wrapper.sendText(input.to, input.text);
         return { content: `Sent message ${res.messageId} to ${input.to}.` };
       } catch (err) {
-        return { content: whatsappErrorMessage(err, `recipient ${input.to}`), is_error: true };
+        return { content: whatsappErrorMessage(err, `recipient ${input.to}`, client.secrets), is_error: true };
       }
     },
   };
