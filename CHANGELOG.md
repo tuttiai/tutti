@@ -4,6 +4,7 @@
 
 ### Fixed
 
+**A failure at OpenAI stream start is retried** (`core`). `OpenAIProvider.stream` threw a plain `Error` when the request failed, and the runner retries only `ProviderError`, so a 429 or 5xx at stream start ended the run where the same failure in `chat()` was retried. It now maps errors as `chat()` does (`ProviderError`, or `AuthenticationError` for a bad key).
 **The final-answer and structured-output retry calls count towards the run budget** (`core`). Both calls added their usage to the run's reported totals but never to the `TokenBudget`, so the cost stored for the daily and monthly caps, and the figure carried across a pause, undercounted any run that needed them. They now call `budget.add` like every other call.
 
 **Cut-off tool-call arguments no longer crash a run** (`core`). The OpenAI provider (chat and stream) and the Anthropic stream called `JSON.parse` on a tool call's arguments unguarded, so a reply cut off at the output limit threw a bare `SyntaxError` that ended the run and was not retried. They now give the call an empty input, as the OpenRouter provider already did, and the tool's schema check reports what is missing. No API changes.
