@@ -138,4 +138,28 @@ describe("OTLPExporter delivery", () => {
     expect(spanCount(secondBatch)).toBe(5);
     expect(onError).toHaveBeenCalled();
   });
+
+  it("aborts a send to a hung collector and reports it, so later flushes are not stalled", async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const onError = vi.fn();
+    const exporter = new OTLPExporter({
+      endpoint: ENDPOINT,
+      maxBatchSize: 1000,
+      timeoutMs: 1_000,
+      onError,
+    });
+
+    exporter.export(closedSpan(new TuttiTracer()));
+    const done = exporter.shutdown().then(() => "settled");
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(await done).toBe("settled");
+    expect(onError).toHaveBeenCalled();
+  });
 });

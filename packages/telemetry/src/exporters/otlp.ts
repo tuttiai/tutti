@@ -13,6 +13,8 @@ const DEFAULT_BATCH_SIZE = 100;
 const MAX_RETRIES = 3;
 /** Default cap on spans held in memory while the collector is slow or down. */
 const DEFAULT_MAX_BUFFERED_SPANS = 10_000;
+/** Default time one POST may take before it is aborted and counted as a failed attempt. */
+const DEFAULT_TIMEOUT_MS = 10_000;
 /** 4xx statuses worth retrying: the request is fine, the collector is busy. */
 const RETRYABLE_CLIENT_STATUSES = new Set([408, 429]);
 
@@ -30,6 +32,12 @@ export interface OTLPExporterOptions {
   flushIntervalMs?: number;
   /** Override the default 100-span batch size. */
   maxBatchSize?: number;
+  /**
+   * Per-request timeout in milliseconds. A POST still running after this is
+   * aborted and handled like any other failed attempt (retried, then
+   * reported through {@link onError}). Defaults to 10,000.
+   */
+  timeoutMs?: number;
   /**
    * Maximum spans held in memory awaiting a send. When a slow or
    * unreachable collector lets the buffer reach this size, the oldest spans
@@ -155,14 +163,23 @@ export class OTLPExporter implements SpanExporter {
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const res = await fetch(this.opts.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...this.opts.headers,
-          },
-          body: payload,
-        });
+        // Abort a hung collector so it cannot stall every later flush.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+        let res: Response;
+        try {
+          res = await fetch(this.opts.endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...this.opts.headers,
+            },
+            body: payload,
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
         if (res.ok) return;
         // 4xx is permanent (bad payload, bad auth), except 408 and 429 which
         // mean "try again later". Drop and surface the permanent ones.
