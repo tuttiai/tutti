@@ -73,9 +73,10 @@ export function commitStatusBucket(state: string): CheckBucket {
  * or is still running, so an agent gating on it never reads "no CI" as a pass.
  *
  * @param buckets - One bucket per check run and commit status.
+ * @param incomplete - True when some checks could not be read, so an otherwise clean result is not green.
  * @returns For example `Overall: 3 passed, 1 failed, 0 pending, 0 skipped (verdict: failing)`.
  */
-export function overallLine(buckets: readonly CheckBucket[]): string {
+export function overallLine(buckets: readonly CheckBucket[], incomplete = false): string {
   const count = (b: CheckBucket): number => buckets.filter((x) => x === b).length;
   const [passed, failed, pending, skipped] = [
     count("passed"),
@@ -87,6 +88,7 @@ export function overallLine(buckets: readonly CheckBucket[]): string {
   if (buckets.length === 0) verdict = "no checks";
   else if (failed > 0) verdict = "failing";
   else if (pending > 0) verdict = "pending";
+  else if (incomplete) verdict = "incomplete, not every check could be read";
   return `Overall: ${passed} passed, ${failed} failed, ${pending} pending, ${skipped} skipped (verdict: ${verdict})`;
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Octokit } from "@octokit/rest";
 import type { Tool } from "@tuttiai/types";
-import { ghErrorMessage } from "../utils/format.js";
+import { capBody, ghErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
   owner: z.string().describe("Repo owner or org"),
@@ -38,7 +38,7 @@ export function createGetIssueTool(octokit: Octokit): Tool<z.infer<typeof parame
           `URL: ${issue.html_url}`,
           `Created: ${issue.created_at}`,
           "",
-          issue.body ?? "(no description)",
+          capBody(issue.body ?? "(no description)"),
         ];
 
         return { content: lines.join("\n") };
