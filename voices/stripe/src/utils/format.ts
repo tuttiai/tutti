@@ -1,3 +1,4 @@
+import { SecretsManager } from "@tuttiai/core";
 /** Format a number with commas (e.g. 12345 → "12,345"). */
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
@@ -66,7 +67,7 @@ export function formatMetadata(metadata: Record<string, string> | null | undefin
  * Stripe throws `StripeError` subclasses with `type`, `rawType`, `code`,
  * `statusCode`, `requestId`, `param`, `decline_code`, `doc_url`.
  */
-export function stripeErrorMessage(error: unknown, context?: string): string {
+function describeStripeErrorMessage(error: unknown, context?: string): string {
   const where = context ? ` for ${context}` : "";
   if (error instanceof Error) {
     const e = error as {
@@ -114,4 +115,13 @@ export function stripeErrorMessage(error: unknown, context?: string): string {
     return `${statusPrefix}Stripe error${where}${requestId}: ${error.message}${docs}`;
   }
   return String(error);
+}
+
+/**
+ * Describe a failure for a tool result. The text is passed through
+ * `SecretsManager.redact` so a token or key carried in an upstream error
+ * message or request URL never reaches the model.
+ */
+export function stripeErrorMessage(error: unknown, context?: string): string {
+  return SecretsManager.redact(describeStripeErrorMessage(error, context));
 }
