@@ -39,7 +39,14 @@ function mapEvent(
     case "token:stream":
       return { name: "content_delta", payload: { text: e.text } };
     case "turn:end":
-      return { name: "turn_end", payload: { session_id: e.session_id, turn: e.turn } };
+      return {
+        name: "turn_end",
+        payload: {
+          session_id: e.session_id,
+          turn: e.turn,
+          ...(e.usage === undefined ? {} : { usage: e.usage }),
+        },
+      };
     case "interrupt:requested":
       return {
         name: "approval_requested",

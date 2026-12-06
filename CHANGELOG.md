@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+**Cumulative usage on `turn:end` and the `turn_end` stream frame** (`types`, `core`, `server`). The `turn:end` event gains an optional `usage` (`TokenUsage`) holding the run's cumulative token usage up to and including that turn, and `POST /run/stream` sends it as `usage` on each `turn_end` frame, in the same shape and key names as `run_complete`. Before this, a stream cut off before `run_complete` (a client disconnect, an abort, a crash) reported nothing about what the run had consumed, so a consumer that bills per run under-counted. Additive only: no field renamed or removed, and a consumer that ignores `usage` sees no change. Read by tutti-app#385.
+
 ### Fixed
 
 **Dockerfile `ENV` values keep `$` literal** (`deploy`). `$` in a value was expanded by Docker at build time, so `$HOME` and `${X}` did not stay literal. Values now escape `\`, `"` and `$`, checked against a real `docker build` and by round-trip tests, and plain values are unchanged. A Dockerfile `ENV` cannot hold a real newline, so a newline, carriage return or tab is still written as `\n`, `\r` or `\t` exactly as before, which apps that decode a PEM key from an env var rely on; `buildDockerfile` now logs one warning per such variable. Compose, Fly, Modal and Daytona output is unchanged.
