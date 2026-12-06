@@ -80,6 +80,33 @@ describe("navigate", () => {
     expect(result.is_error).toBeUndefined();
     expect(result.content).toContain("Test Page");
   });
+
+  function navigateWith(response: { status: () => number } | null): ReturnType<typeof createNavigateTool> {
+    // Safe: navigate calls only goto, title and url on the page.
+    const page = { goto: async () => response, title: async () => "T", url: () => "https://example.com/x" };
+    return createNavigateTool({ getPage: async () => page } as unknown as typeof browser);
+  }
+
+  it.each([[200, "HTTP status: 200"], [301, "HTTP status: 301"]])("reports status %i without an error note", async (status, line) => {
+    const tool = navigateWith({ status: () => status });
+    const result = await tool.execute(tool.parameters.parse({ url: TEST_URL }), ctx);
+    expect(result.is_error).toBeUndefined();
+    expect(result.content).toBe(`Navigated to https://example.com/x\nTitle: T\n${line}`);
+  });
+
+  it.each([[404, "client error"], [500, "server error"]])("says so on %i but stays a success", async (status, kind) => {
+    const tool = navigateWith({ status: () => status });
+    const result = await tool.execute(tool.parameters.parse({ url: TEST_URL }), ctx);
+    expect(result.is_error).toBeUndefined();
+    expect(result.content).toContain(`HTTP status: ${status} (${kind}`);
+    expect(result.content).toContain("Title: T");
+  });
+
+  it("omits the status line when there is no response", async () => {
+    const tool = navigateWith(null);
+    const result = await tool.execute(tool.parameters.parse({ url: TEST_URL }), ctx);
+    expect(result.content).toBe("Navigated to https://example.com/x\nTitle: T");
+  });
 });
 
 describe("get_text", () => {

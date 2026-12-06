@@ -20,17 +20,34 @@ async function resolveTarget(filePath: string): Promise<string> {
   return realpath(filePath).catch(() => filePath);
 }
 
+/** True when `error` is a permission failure (`EACCES` or `EPERM`). */
+function isPermissionError(error: unknown): boolean {
+  // Safe: Node attaches an optional string `code` to every fs error; Error is narrowed first.
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+  return code === "EACCES" || code === "EPERM";
+}
+
 /**
  * Overwrite a file by writing a sibling temp file and renaming it into place.
  * A failure part way (disk full, process killed) leaves the original intact
  * rather than truncated, and the temp file is removed.
+ *
+ * Creating the temp file needs a writable parent directory, which an in-place
+ * write does not. When that is refused, write the target in place so a file
+ * that was writable before stays writable.
  */
 async function replaceFile(filePath: string, content: string): Promise<void> {
   const target = await resolveTarget(filePath);
   const temp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
   const existing = await stat(target).catch(() => null);
   try {
-    await writeFile(temp, content, "utf-8");
+    try {
+      await writeFile(temp, content, "utf-8");
+    } catch (error) {
+      if (!isPermissionError(error)) throw error;
+      await writeFile(target, content, "utf-8");
+      return;
+    }
     if (existing) await chmod(temp, existing.mode & 0o7777);
     await rename(temp, target);
   } catch (error) {
