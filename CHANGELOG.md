@@ -4,7 +4,7 @@
 
 ### Fixed
 
-**Generated deploy files treat config values as data** (`deploy`). A health check path was written unescaped into the Dockerfile's shell-form `HEALTHCHECK`, compose env values were written raw so a newline could add a key (or `$` was interpolated), and Modal env strings did not escape line breaks. The path is now limited to URL path characters (schema and builders), compose values are quoted and `$` doubled where needed, and Modal strings escape `\n` and `\r`.
+**Generated deploy files treat config values as data** (`deploy`). A health check path was written unescaped into the Dockerfile's shell-form `HEALTHCHECK`, compose env values were written raw so a newline could add a key (or `$` was interpolated), and Modal env strings did not escape line breaks. The URL is now single-quoted in the Dockerfile and JSON-encoded in compose, and a path that cannot be quoted safely (whitespace, quotes, backslash, backtick, `$`) is refused by the schema and builders, while query strings such as `/health?ready=1` stay valid, compose values are quoted and `$` doubled where needed, and Modal strings escape `\n` and `\r`.
 
 **WhatsApp webhook hardening** (`whatsapp`). The verify token is compared in constant time, and a malformed change in a signed payload is skipped instead of throwing and dropping the messages after it.
 

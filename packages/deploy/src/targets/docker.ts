@@ -43,7 +43,7 @@ function safeHealthPath(manifest: DeployManifest): string {
   const path = manifest.healthCheck.path;
   if (!HEALTH_PATH_PATTERN.test(path)) {
     throw new Error(
-      `healthCheck.path "${path}" is not a plain URL path. Use letters, digits and . _ ~ / % - only.`,
+      `healthCheck.path "${path}" is not a plain URL path. Spaces, quotes, backslash, backtick and $ are not allowed.`,
     );
   }
   return path;
@@ -94,7 +94,7 @@ export function buildDockerfile(manifest: DeployManifest): string {
     `EXPOSE ${String(port)}`,
     envBlock.trimEnd(),
     `HEALTHCHECK --interval=${String(interval)}s --timeout=${String(HEALTHCHECK_TIMEOUT_SECONDS)}s --retries=${String(HEALTHCHECK_RETRIES)} \\`,
-    `  CMD wget -qO- http://localhost:${String(port)}${path} || exit 1`,
+    `  CMD wget -qO- 'http://localhost:${String(port)}${path}' || exit 1`,
     'CMD ["node", "dist/server.js"]',
     "",
   ]
@@ -162,7 +162,7 @@ export function buildDockerCompose(manifest: DeployManifest): string {
   }
   lines.push("    healthcheck:");
   lines.push(
-    `      test: ["CMD", "wget", "-qO-", "http://localhost:${String(port)}${healthPath}"]`,
+    `      test: ["CMD", "wget", "-qO-", ${JSON.stringify(`http://localhost:${String(port)}${healthPath}`.replace(/\$/g, "$$$$"))}]`,
   );
   lines.push(`      interval: ${String(manifest.healthCheck.intervalSeconds)}s`);
   lines.push(`      timeout: ${String(HEALTHCHECK_TIMEOUT_SECONDS)}s`);
