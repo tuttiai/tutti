@@ -1,5 +1,6 @@
 import pg from "pg";
 import { logger } from "../logger.js";
+import { SecretsManager } from "../secrets.js";
 import type { CheckpointStore } from "./store.js";
 import type { Checkpoint } from "./types.js";
 import { DEFAULT_CHECKPOINT_TTL_SECONDS } from "./redis.js";
@@ -69,6 +70,27 @@ export class PostgresCheckpointStore implements CheckpointStore {
   }
 
   async save(checkpoint: Checkpoint): Promise<void> {
+    try {
+      await this.write(checkpoint);
+    } catch (err) {
+      // Callers treat durability as best-effort and may swallow this, so
+      // the store records the failure itself. It still throws: whether a
+      // failed save aborts a run is the caller's decision, not the store's.
+      logger.error(
+        {
+          session: checkpoint.session_id,
+          turn: checkpoint.turn,
+          error: SecretsManager.redact(
+            err instanceof Error ? err.message : String(err),
+          ),
+        },
+        "PostgresCheckpointStore: save failed",
+      );
+      throw err;
+    }
+  }
+
+  private async write(checkpoint: Checkpoint): Promise<void> {
     await this.ensureSchema();
     const client = await this.pool.connect();
     try {
