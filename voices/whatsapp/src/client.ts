@@ -358,7 +358,7 @@ export interface WhatsAppClientOptions {
 }
 
 export type WhatsAppClient =
-  | { kind: "ready"; wrapper: WhatsAppClientWrapper }
+  | { kind: "ready"; wrapper: WhatsAppClientWrapper; secrets?: readonly string[] }
   | { kind: "missing"; message: string };
 
 export function createWhatsAppClient(options: WhatsAppClientOptions): WhatsAppClient {
@@ -404,5 +404,6 @@ export function createWhatsAppClient(options: WhatsAppClientOptions): WhatsAppCl
   return {
     kind: "ready",
     wrapper: WhatsAppClientWrapper.forKey(key, wrapperOptions),
+    secrets: [accessToken, verifyToken, appSecret],
   };
 }

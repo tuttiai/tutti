@@ -48,6 +48,20 @@ export class WhatsAppApiError extends Error {
     if (metaError.error_subcode !== undefined) this.subcode = metaError.error_subcode;
   }
 
+  /**
+   * True for the Cloud API throttling codes: 4 (app), 17 and 32 (account),
+   * 613 (calls), 80007 (WABA), 130429 (throughput), 131048 (spam) and
+   * 131056 (pair rate). Retrying straight away makes the throttle worse.
+   */
+  get isRateLimited(): boolean {
+    return [4, 17, 32, 613, 80007, 130429, 131048, 131056].includes(this.code);
+  }
+
+  /** True when the access token is invalid or expired (code 190). */
+  get isAuthFailure(): boolean {
+    return this.code === 190;
+  }
+
   /** True when the failure is the "outside 24h customer-service window" error. */
   get isReengagementWindowExpired(): boolean {
     return this.code === 131047;
