@@ -317,6 +317,93 @@ describe("EmailClientWrapper", () => {
       expect(imap.messageFlagsAdd).toHaveBeenCalledWith(50, ["\\Seen"], { uid: true });
     });
 
+    describe.each([
+      ["mail the bot sent itself", { from: { value: [{ address: "Bot@Local" }] } }],
+      [
+        "an automatic reply (Auto-Submitted)",
+        {
+          from: { value: [{ address: "alice@example.com" }] },
+          headers: new Map<string, unknown>([["auto-submitted", "auto-replied"]]),
+        },
+      ],
+      ["a mailer-daemon bounce", { from: { value: [{ address: "MAILER-DAEMON@mx.example.com" }] } }],
+    ])("reply-loop guard: %s", (_name, extra) => {
+      it("is never dispatched and is marked Seen", async () => {
+        const imap = makeMockImap();
+        const parsed: Partial<ParsedMailLike> = {
+          subject: "Re: hello",
+          text: "automatic",
+          messageId: "<loop-1@example.com>",
+          ...extra,
+        };
+        const wrapper = new EmailClientWrapper({
+          ...baseConn,
+          imapFactory: () => imap,
+          smtpFactory: () => makeMockSmtp(),
+          parser: makeParser(parsed),
+        });
+        const handler = vi.fn();
+        wrapper.subscribeMessage(handler);
+        await wrapper.whenSubscribed();
+        imap.setQueue([makeImapMessage(60, "raw")]);
+        await imap.emitExists();
+        await new Promise<void>((r) => setImmediate(r));
+        expect(handler).not.toHaveBeenCalled();
+        expect(imap.messageFlagsAdd).toHaveBeenCalledWith(60, ["\\Seen"], { uid: true });
+      });
+    });
+
+    // Owner decision: the inbox allow-list authorises on the From address, which
+    // is spoofable unless the receiving MTA's Authentication-Results is checked.
+    // Refusing dkim/spf failures would change what the documented config accepts.
+    it.fails("drops mail whose Authentication-Results report a dkim or spf failure", async () => {
+      const imap = makeMockImap();
+      const wrapper = new EmailClientWrapper({
+        ...baseConn,
+        imapFactory: () => imap,
+        smtpFactory: () => makeMockSmtp(),
+        parser: makeParser({
+          subject: "pay now",
+          text: "from the boss",
+          messageId: "<spoof-1@example.com>",
+          from: { value: [{ address: "boss@example.com" }] },
+          headers: new Map<string, unknown>([
+            ["authentication-results", "mx.local; dkim=fail; spf=fail"],
+          ]),
+        }),
+      });
+      const handler = vi.fn();
+      wrapper.subscribeMessage(handler);
+      await wrapper.whenSubscribed();
+      imap.setQueue([makeImapMessage(62, "raw")]);
+      await imap.emitExists();
+      await new Promise<void>((r) => setImmediate(r));
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("still dispatches mail with Auto-Submitted: no", async () => {
+      const imap = makeMockImap();
+      const wrapper = new EmailClientWrapper({
+        ...baseConn,
+        imapFactory: () => imap,
+        smtpFactory: () => makeMockSmtp(),
+        parser: makeParser({
+          subject: "hi",
+          text: "human",
+          messageId: "<human-1@example.com>",
+          from: { value: [{ address: "alice@example.com" }] },
+          headers: new Map<string, unknown>([["auto-submitted", "no"]]),
+        }),
+      });
+      const handler = vi.fn();
+      wrapper.subscribeMessage(handler);
+      await wrapper.whenSubscribed();
+      imap.setQueue([makeImapMessage(61, "raw")]);
+      await imap.emitExists();
+      await new Promise<void>((r) => setImmediate(r));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
     it("a thrown handler does not break the dispatcher loop", async () => {
       const imap = makeMockImap();
       const wrapper = new EmailClientWrapper({

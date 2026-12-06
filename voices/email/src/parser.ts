@@ -29,6 +29,8 @@ export interface ParsedMailLike {
   /** Space-separated string or array of Message-IDs. */
   references?: string | string[];
   date?: Date;
+  /** Lower-cased header map as returned by mailparser; read for loop-guard headers. */
+  headers?: Map<string, unknown>;
 }
 
 /**
