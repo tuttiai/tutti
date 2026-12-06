@@ -147,4 +147,22 @@ describe("initCommand", () => {
     expect(existsSync(join(testDir, "package.json"))).toBe(false);
     expect(existsSync(join(testDir, "tutti.score.ts"))).toBe(false);
   });
+  it.each(["../escaped", "../../escaped", "a/../../escaped"])(
+    "refuses a project name that resolves outside the working directory: %s",
+    async (name) => {
+      // The cwd is nested two levels down so a traversal lands inside testDir
+      // and is cleaned up by afterEach even if the bug is present.
+      const cwd = join(testDir, "work", "inner");
+      mkdirSync(cwd, { recursive: true });
+      process.cwd = () => cwd;
+      process.exit = ((code?: number) => {
+        throw new Error("exit:" + String(code));
+      }) as typeof process.exit;
+
+      await expect(initCommand(name, "minimal")).rejects.toThrow("exit:1");
+
+      expect(existsSync(join(testDir, "work", "escaped"))).toBe(false);
+      expect(existsSync(join(testDir, "escaped"))).toBe(false);
+    },
+  );
 });

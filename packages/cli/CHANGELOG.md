@@ -55,6 +55,11 @@
 
 ### Fixed
 
+- `run` (including `-p`) redacts key-shaped strings from provider error messages before printing them.
+- `publish` fails with exit 1 and a redacted message when the registry branch or file update is rejected, instead of going on to open a PR, and its GitHub requests time out after 15 seconds.
+- `traces`, `cost` and `interrupts` requests time out after 30 seconds (the `traces tail` stream is unchanged).
+- `deploy` refuses a deployment name (the agent key, when `deploy.name` is not set) that is not safe to write into generated scripts, with a hint to set `deploy.name`.
+- `tutti-ai init` refuses a project name that resolves outside the current directory (for example `../x`) instead of scaffolding there, and `tutti-ai search` and `voices` time out the registry request after 10 seconds instead of hanging.
 - The cost and interrupts commands now validate server responses and, when a response is malformed, exit with a clear error naming the endpoint instead of crashing.
 
 ### Minor Changes
