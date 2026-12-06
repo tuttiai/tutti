@@ -103,7 +103,13 @@ export interface SlackClientLike {
       latest?: string;
       oldest?: string;
       inclusive?: boolean;
-    }): Promise<{ ok: boolean; messages?: SlackMessageLike[]; has_more?: boolean }>;
+      cursor?: string;
+    }): Promise<{
+      ok: boolean;
+      messages?: SlackMessageLike[];
+      has_more?: boolean;
+      response_metadata?: { next_cursor?: string };
+    }>;
     list(args?: {
       types?: string;
       limit?: number;
@@ -148,7 +154,13 @@ function defaultFactory(token: string): SlackClientLike {
   // reactions / users / team are all present on the instance with the
   // matching signatures. We cast through `unknown` once at this boundary
   // to avoid leaking the wider WebClient surface into every tool.
-  return new WebClient(token) as unknown as SlackClientLike;
+  // rejectRateLimitedCalls: by default the WebClient sleeps through a 429 and
+  // retries for up to ~30 minutes, which stalls the agent silently. Rejecting
+  // lets the tool report Retry-After and the agent decide.
+  return new WebClient(token, {
+    rejectRateLimitedCalls: true,
+    retryConfig: { retries: 2 },
+  }) as unknown as SlackClientLike;
 }
 
 /**

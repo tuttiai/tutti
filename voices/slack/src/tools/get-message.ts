@@ -2,12 +2,17 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { authorLabel, formatTs, slackErrorMessage } from "../utils/format.js";
+import { channelIdSchema, tsSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE } from "../utils/render.js";
+import { authorLabel, formatTs, slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
-  channel: z.string().min(1).describe("Channel ID containing the message"),
-  ts: z.string().min(1).describe("Timestamp ID of the message to fetch"),
+  channel: channelIdSchema.describe("Channel ID containing the message"),
+  ts: tsSchema.describe("Timestamp ID of the message to fetch"),
 });
+
+/** Longest message body returned by get_message. */
+const MAX_BODY = 8000;
 
 export function createGetMessageTool(client: SlackClient): Tool<z.infer<typeof parameters>> {
   return {
@@ -56,13 +61,14 @@ export function createGetMessageTool(client: SlackClient): Tool<z.infer<typeof p
             : "";
 
         const lines = [
+          UNTRUSTED_NOTICE,
           `Message ${msg.ts}`,
           `Author: @${authorLabel(msg)}${msg.bot_id ? " [bot]" : ""}`,
           `Channel: ${input.channel}`,
           `Sent: ${formatTs(msg.ts)}${editedLine}${threadLine}`,
           permalink ? `URL: ${permalink}` : null,
           "",
-          msg.text || "(no text content)",
+          truncate(msg.text || "(no text content)", MAX_BODY),
         ].filter((l): l is string => l !== null);
         return { content: lines.join("\n") };
       } catch (error) {

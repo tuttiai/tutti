@@ -38,13 +38,26 @@ export function authorLabel(msg: {
  * "channel_not_found", "not_authed", "ratelimited"). We map the common
  * ones to actionable hints and pass others through verbatim.
  */
+/** Tell the caller exactly when to retry a rate-limited call, instead of looping. */
+function describeRateLimit(where: string, retryAfter: number | undefined): string {
+  const wait =
+    typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0
+      ? `Retry-After is ${Math.ceil(retryAfter)} seconds. Do not retry before then.`
+      : "Slack did not report Retry-After. Wait at least 60 seconds before retrying.";
+  return `Slack rate limit exceeded${where}.\n${wait}`;
+}
+
 function describeSlackErrorMessage(error: unknown, context?: string): string {
   const where = context ? ` for ${context}` : "";
   if (error instanceof Error) {
     const e = error as {
       data?: { error?: string; needed?: string; provided?: string };
       code?: string;
+      retryAfter?: number;
     };
+    if (e.code === "slack_webapi_rate_limited_error" || e.data?.error === "ratelimited") {
+      return describeRateLimit(where, e.retryAfter);
+    }
     const slackCode = e.data?.error;
 
     if (slackCode === "not_authed" || slackCode === "invalid_auth") {
@@ -71,9 +84,6 @@ function describeSlackErrorMessage(error: unknown, context?: string): string {
     }
     if (slackCode === "cant_delete_message") {
       return `Slack refused to delete the message${where}.\nBots can only delete messages they posted, or any message if the token has chat:write.customize.`;
-    }
-    if (slackCode === "ratelimited") {
-      return `Slack rate limit exceeded${where}.\nSlow down and retry after the window resets (Slack returns Retry-After in seconds).`;
     }
     if (slackCode === "msg_too_long") {
       return `Message too long${where}.\nSlack rejects messages above 40,000 characters (and recommends staying under 4,000).`;
