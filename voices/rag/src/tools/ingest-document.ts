@@ -9,6 +9,7 @@ import {
   isUrl,
   type RagContext,
 } from "../tool-context.js";
+import { stripUrlCredentials, toolError } from "../utils/redact.js";
 
 const parameters = z.object({
   source: z
@@ -62,8 +63,10 @@ export function createIngestDocumentTool(
     parameters,
     execute: async (input): Promise<{ content: string; is_error?: boolean }> => {
       try {
-        const id = input.source_id ?? deriveSourceId(input.source);
-        const filename = filenameFor(input.source);
+        // A URL may carry `user:password@`; it is needed to fetch, but must not be stored, listed or echoed.
+        const shownSource = stripUrlCredentials(input.source);
+        const id = input.source_id ?? deriveSourceId(shownSource);
+        const filename = filenameFor(shownSource);
 
         const pipelineInput: IngestSourceInput = {
           source_id: id,
@@ -77,7 +80,7 @@ export function createIngestDocumentTool(
           metadata: {
             ...(input.metadata ?? {}),
             source_id: id,
-            source: input.source,
+            source: shownSource,
             filename,
           },
         };
@@ -100,41 +103,27 @@ export function createIngestDocumentTool(
         try {
           chunks = await ingestDocument(pipelineInput, chunkOptions);
         } catch (err) {
-          return {
-            content: `ingest_document: failed to load/parse ${input.source} (source_id: ${id}): ${err instanceof Error ? err.message : String(err)}`,
-            is_error: true,
-          };
+          return toolError(`ingest_document: failed to load/parse ${input.source} (source_id: ${id}): ${err instanceof Error ? err.message : String(err)}`);
         }
 
         if (chunks.length === 0) {
-          return {
-            content: `ingest_document produced no chunks from ${input.source} — check that the document is non-empty and a supported format`,
-            is_error: true,
-          };
+          return toolError(`ingest_document produced no chunks from ${input.source}: check that the document is non-empty and a supported format`);
         }
 
         let vectors: number[][];
         try {
           vectors = await ctx.embeddings.embed(chunks.map((c) => c.text));
         } catch (err) {
-          return {
-            content:
-              `ingest_document: embedding failed for ${input.source} (source_id: ${id}): ` +
+          return toolError(`ingest_document: embedding failed for ${input.source} (source_id: ${id}): ` +
               `${err instanceof Error ? err.message : String(err)}. ` +
-              `Check the embedding provider configuration and API key.`,
-            is_error: true,
-          };
+              `Check the embedding provider configuration and API key.`);
         }
 
         if (vectors.length !== chunks.length) {
-          return {
-            content:
-              `ingest_document: embedding provider returned an unexpected number of vectors ` +
+          return toolError(`ingest_document: embedding provider returned an unexpected number of vectors ` +
               `(expected ${chunks.length}, got ${vectors.length}). ` +
               `This usually signals a provider/model configuration issue or a partial embedding failure. ` +
-              `Verify the embedding provider settings, check the provider's response payload / logs, and retry.`,
-            is_error: true,
-          };
+              `Verify the embedding provider settings, check the provider's response payload / logs, and retry.`);
         }
 
         const embedded: EmbeddedChunk[] = [];
@@ -152,32 +141,29 @@ export function createIngestDocumentTool(
           });
         }
 
+        // Re-ingesting replaces the source: without this a shorter new version
+        // leaves the tail of the old one searchable under the same source_id.
+        await ctx.store.delete(id);
+        ctx.engine.removeSource(id);
         await ctx.store.upsert(embedded);
 
         try {
           ctx.engine.index(embedded);
         } catch (err) {
-          return {
-            content:
-              `ingest_document: stored ${embedded.length} chunks but indexing failed for ${input.source} ` +
+          return toolError(`ingest_document: stored ${embedded.length} chunks but indexing failed for ${input.source} ` +
               `(source_id: ${id}): ${err instanceof Error ? err.message : String(err)}. ` +
-              `The vector store has the data but search may not find it until re-indexed.`,
-            is_error: true,
-          };
+              `The vector store has the data but search may not find it until re-indexed.`);
         }
 
         return {
           content: JSON.stringify({
             source_id: id,
             chunks_created: embedded.length,
-            source: input.source,
+            source: shownSource,
           }),
         };
       } catch (err) {
-        return {
-          content: `ingest_document failed: ${err instanceof Error ? err.message : String(err)}`,
-          is_error: true,
-        };
+        return toolError(`ingest_document failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
   };

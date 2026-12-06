@@ -1,8 +1,10 @@
 import type { EmbeddingProvider, LocalEmbeddingConfig } from "./types.js";
+import { redactText } from "../utils/redact.js";
 import { assertSafeUrl } from "../utils/url-guard.js";
 import {
   EmbeddingRequestError,
   batch,
+  fetchWithTimeout,
   normalize,
   withRetry,
 } from "./utils.js";
@@ -68,7 +70,7 @@ export class LocalEmbeddingProvider implements EmbeddingProvider {
   }
 
   private async embedOne(text: string): Promise<number[]> {
-    const response = await fetch(this.baseUrl + "/api/embeddings", {
+    const response = await fetchWithTimeout(this.baseUrl + "/api/embeddings", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ model: this.model, prompt: text }),
@@ -77,7 +79,7 @@ export class LocalEmbeddingProvider implements EmbeddingProvider {
     if (!response.ok) {
       const body = await safeText(response);
       throw new EmbeddingRequestError(
-        "Local embeddings request failed: " + body.slice(0, 200),
+        "Local embeddings request failed: " + redactText(body.slice(0, 200)),
         response.status,
       );
     }
