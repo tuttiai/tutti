@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type {
   Permission,
@@ -11,9 +12,13 @@ import type {
   VoiceContext,
 } from "@tuttiai/types";
 import { jsonSchemaToZod } from "./json-schema.js";
+import { createLogger } from "@tuttiai/core";
+import { errorMessage, redactErrorResult } from "./redact.js";
+import { collectText } from "./result-text.js";
 import { callWithTask } from "./task-call.js";
 import { taskMode } from "./task-support.js";
 
+const logger = createLogger("mcp-voice");
 const require = createRequire(import.meta.url);
 const PKG_VERSION: string = (require("../package.json") as { version: string }).version;
 
@@ -26,11 +31,6 @@ export interface McpVoiceOptions {
   env?: Record<string, string>;
   /** Override the voice name (default: mcp-<server-name>). */
   name?: string;
-}
-
-interface McpTextBlock {
-  type: "text";
-  text: string;
 }
 
 /** Split a command string into [command, ...args]. Does not handle quoted arguments. */
@@ -80,7 +80,8 @@ export class McpVoice implements Voice {
       // A half-set-up voice would leave the server process running with no
       // owner, because the runtime does not call teardown for a failed setup.
       await this.teardown().catch(() => { /* the setup error is the one to report */ });
-      throw err;
+      // Rethrown as a fresh error: the original or its cause can carry the server's env.
+      throw new Error(errorMessage(err, this.options.env));
     }
   }
 
@@ -112,9 +113,9 @@ export class McpVoice implements Voice {
   private async discoverTools(): Promise<Tool[]> {
     if (!this.client) throw new Error("MCP client not connected");
 
-    const { tools: mcpTools } = await this.client.listTools();
+    const { tools: listed } = await this.client.listTools();
 
-    return mcpTools.map((mcpTool) => {
+    return this.dropDuplicates(listed).map((mcpTool) => {
       const raw = mcpTool.inputSchema;
       const schema = jsonSchemaToZod(
         typeof raw === "object" && raw !== null ? raw : {},
@@ -125,23 +126,41 @@ export class McpVoice implements Voice {
         description: mcpTool.description ?? "",
         parameters: schema,
         execute: async (input: unknown, context: ToolContext): Promise<ToolResult> => {
-          try {
-            // Safe: input has been parsed by the Zod schema derived from the MCP tool's inputSchema.
-            const args = input as Record<string, unknown>;
-            const mode = taskMode(this.client?.getServerCapabilities(), mcpTool.execution?.taskSupport);
-            if (mode !== "plain") {
-              return await callWithTask(this.client, { server: this.name, name: mcpTool.name, args, mode }, context);
-            }
-            return await this.callMcpTool(mcpTool.name, args);
-          } catch (err) {
-            return {
-              content: err instanceof Error ? err.message : String(err),
-              is_error: true,
-            };
-          }
+          const result = await this.runTool(mcpTool, input, context);
+          return redactErrorResult(result, this.options.env);
         },
       };
     });
+  }
+
+  /** Keep the first definition of a name the server lists twice, and warn. */
+  private dropDuplicates(mcpTools: McpTool[]): McpTool[] {
+    const seen = new Set<string>();
+    return mcpTools.filter((mcpTool) => {
+      if (!seen.has(mcpTool.name)) {
+        seen.add(mcpTool.name);
+        return true;
+      }
+      logger.warn(
+        { server: this.name, tool: mcpTool.name },
+        `MCP server "${this.name}" lists the tool "${mcpTool.name}" more than once: calls go to the first definition and the later one is ignored.`,
+      );
+      return false;
+    });
+  }
+
+  private async runTool(mcpTool: McpTool, input: unknown, context: ToolContext): Promise<ToolResult> {
+    try {
+      // Safe: input has been parsed by the Zod schema derived from the MCP tool's inputSchema.
+      const args = input as Record<string, unknown>;
+      const mode = taskMode(this.client?.getServerCapabilities(), mcpTool.execution?.taskSupport);
+      if (mode !== "plain") {
+        return await callWithTask(this.client, { server: this.name, name: mcpTool.name, args, mode }, context);
+      }
+      return await this.callMcpTool(mcpTool.name, args);
+    } catch (err) {
+      return { content: err instanceof Error ? err.message : String(err), is_error: true };
+    }
   }
 
   private async callMcpTool(
@@ -157,10 +176,7 @@ export class McpVoice implements Voice {
     const blocks: { type: string; text?: string }[] = Array.isArray(result.content)
       ? (result.content as { type: string; text?: string }[])
       : [];
-    const text = blocks
-      .filter((c): c is McpTextBlock => c.type === "text" && typeof c.text === "string")
-      .map((c) => c.text)
-      .join("\n");
+    const text = collectText(blocks);
 
     return {
       content: text || "(no output)",
