@@ -1,6 +1,7 @@
 import { PassThrough } from "node:stream";
 import type { FastifyInstance } from "fastify";
 
+import { SecretsManager } from "@tuttiai/core";
 import type { TuttiRuntime } from "@tuttiai/core";
 import type { TuttiEvent } from "@tuttiai/types";
 import { estimateCostUsd } from "../cost.js";
@@ -167,7 +168,7 @@ export function registerStreamRoute(
     } catch (err: unknown) {
       if (!clientClosed) {
         const message = err instanceof Error ? err.message : "Internal server error";
-        sseWrite(sse, "error", { message });
+        sseWrite(sse, "error", { message: SecretsManager.redact(message) });
       }
     } finally {
       stopHeartbeat();

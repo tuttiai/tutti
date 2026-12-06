@@ -4,6 +4,10 @@
 
 ### Fixed
 
+**The server redacts keys from error responses and stream errors** (`server`). The global error handler returned an error's message, stack and context as they stood, and `POST /run/stream` wrote the raw message into its SSE `error` frame, so a provider error that echoed a key reached the client. Both now pass through `SecretsManager`. Response shapes are unchanged.
+**Failed authentication attempts are rate limited** (`server`). `@fastify/rate-limit` adds a route-level hook, which Fastify runs after the app-level auth hook, so a request rejected with 401 was never counted and the API key could be guessed without limit. The limiter is now an app-level hook ahead of auth, and a request that does not present the configured key is bucketed by client IP rather than by whatever token it sent.
+**A malformed realtime frame no longer crashes the server** (`server`). `handleInbound` read fields from the parsed JSON unchecked, so `null`, or a frame missing `data`, `content` or `interrupt_id`, threw inside the socket's message listener and took the process down. Frames are now validated with Zod and a bad one gets an `error` frame back.
+
 **A failure at OpenAI stream start is retried** (`core`). `OpenAIProvider.stream` threw a plain `Error` when the request failed, and the runner retries only `ProviderError`, so a 429 or 5xx at stream start ended the run where the same failure in `chat()` was retried. It now maps errors as `chat()` does (`ProviderError`, or `AuthenticationError` for a bad key).
 **The final-answer and structured-output retry calls count towards the run budget** (`core`). Both calls added their usage to the run's reported totals but never to the `TokenBudget`, so the cost stored for the daily and monthly caps, and the figure carried across a pause, undercounted any run that needed them. They now call `budget.add` like every other call.
 
