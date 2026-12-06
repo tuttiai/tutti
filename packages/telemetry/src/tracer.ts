@@ -207,14 +207,18 @@ export class TuttiTracer {
   }
 
   /**
-   * Append a span to the ring buffer, evicting the oldest entry when the
-   * buffer is full.
+   * Append a span to the ring buffer, evicting when the buffer is full.
+   * The oldest closed span goes first: a running span (typically the
+   * long-lived `agent.run` root) must stay addressable until it ends, or
+   * `endSpan` throws into the agent loop. Only when every span is still
+   * running does the oldest one go.
    */
   private record(span: TuttiSpan): void {
     this.spans.push(span);
     this.spansById.set(span.span_id, span);
     if (this.spans.length > this.maxSpans) {
-      const evicted = this.spans.shift();
+      const closedIndex = this.spans.findIndex((s) => s.status !== "running");
+      const evicted = this.spans.splice(closedIndex === -1 ? 0 : closedIndex, 1)[0];
       if (evicted) {
         this.spansById.delete(evicted.span_id);
       }

@@ -64,17 +64,24 @@ export class McpVoice implements Voice {
       { name: "tutti", version: PKG_VERSION },
     );
 
-    await this.client.connect(this.transport);
+    try {
+      await this.client.connect(this.transport);
 
-    // Drain stderr so the child process doesn't stall from backpressure.
-    // Errors are non-fatal — the server may log diagnostics we don't need.
-    const stderr = this.transport instanceof StdioClientTransport ? this.transport.stderr : null;
-    if (stderr) {
-      stderr.on("data", () => { /* discard */ });
+      // Drain stderr so the child process doesn't stall from backpressure.
+      // Errors are non-fatal — the server may log diagnostics we don't need.
+      const stderr = this.transport instanceof StdioClientTransport ? this.transport.stderr : null;
+      if (stderr) {
+        stderr.on("data", () => { /* discard */ });
+      }
+
+      this.tools = await this.discoverTools();
+      this.initialized = true;
+    } catch (err) {
+      // A half-set-up voice would leave the server process running with no
+      // owner, because the runtime does not call teardown for a failed setup.
+      await this.teardown().catch(() => { /* the setup error is the one to report */ });
+      throw err;
     }
-
-    this.tools = await this.discoverTools();
-    this.initialized = true;
   }
 
   /**
@@ -93,13 +100,13 @@ export class McpVoice implements Voice {
   }
 
   async teardown(): Promise<void> {
-    if (this.client) {
-      await this.client.close();
-      this.client = undefined;
-    }
+    const client = this.client;
+    this.client = undefined;
     this.transport = undefined;
     this.tools = [];
     this.initialized = false;
+    // State is reset first so a close that throws cannot leave a dead client behind.
+    if (client) await client.close();
   }
 
   private async discoverTools(): Promise<Tool[]> {

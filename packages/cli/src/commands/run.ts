@@ -37,6 +37,11 @@ const out = (s: string): void => {
   process.stderr.write(s);
 };
 
+/** Error text for the terminal, with anything key-shaped redacted (provider errors can echo a key). */
+function safeMessage(err: unknown): string {
+  return SecretsManager.redact(err instanceof Error ? err.message : String(err));
+}
+
 export async function runCommand(
   scorePath?: string,
   options: RunOptions = {},
@@ -54,7 +59,7 @@ export async function runCommand(
     score = await ScoreLoader.load(file);
   } catch (err) {
     logger.error(
-      { error: err instanceof Error ? err.message : String(err) },
+      { error: safeMessage(err) },
       "Failed to load score",
     );
     process.exit(1);
@@ -98,7 +103,7 @@ export async function runCommand(
       process.exit(0);
     } catch (err) {
       process.stderr.write(
-        chalk.red("Error: " + (err instanceof Error ? err.message : String(err))) +
+        chalk.red("Error: " + safeMessage(err)) +
           "\n",
       );
       process.exit(1);
@@ -213,8 +218,7 @@ export async function runCommand(
     });
     reactive.on("reload-failed", (err) => {
       out(
-        chalk.red("[tutti] Reload failed — " +
-          (err instanceof Error ? err.message : String(err))) + "\n",
+        chalk.red("[tutti] Reload failed — " + safeMessage(err)) + "\n",
       );
     });
   }
@@ -299,14 +303,13 @@ export async function runCommand(
         if (streaming) out("\n");
         spinner.stop();
         out(
-          chalk.red("  Error: " +
-            (err instanceof Error ? err.message : String(err))) + "\n",
+          chalk.red("  Error: " + safeMessage(err)) + "\n",
         );
       }
     }
   } catch (err) {
     if (err instanceof Error && err.message !== "readline was closed") {
-      out(chalk.red("REPL error: " + err.message) + "\n");
+      out(chalk.red("REPL error: " + safeMessage(err)) + "\n");
     }
   }
 

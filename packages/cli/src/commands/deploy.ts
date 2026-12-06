@@ -442,6 +442,14 @@ const realRunner: DeployRunner = {
   },
 };
 
+/**
+ * Characters allowed in a deployment name. The name is written into generated
+ * shell scripts and compose files, so anything else (spaces, quotes, `$`,
+ * backticks, `;`, `/`) is refused. A `deploy.name` is already held to a
+ * stricter pattern by the schema; this guards the agent-key fallback.
+ */
+const SAFE_DEPLOY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+
 function fail(msg: string): never {
   console.error(chalk.red("  " + msg));
   process.exit(1);
@@ -521,6 +529,12 @@ export async function deployCommand(
 ): Promise<void> {
   const scorePath = resolveScorePath(opts.score);
   const manifest = await loadManifest(scorePath);
+  if (!SAFE_DEPLOY_NAME.test(manifest.name)) {
+    fail(
+      `Deployment name ${JSON.stringify(manifest.name)} is not safe to write into generated scripts. ` +
+        "Set deploy.name on the agent to lowercase letters, digits and hyphens, e.g. \"my-agent\".",
+    );
+  }
 
   let target: CliDeployTarget;
   try {
