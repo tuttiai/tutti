@@ -1,9 +1,8 @@
-import { mkdir, writeFile, chmod } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import { createLogger } from "@tuttiai/core";
 
 import type { DeployManifest } from "../types.js";
+import { assertSafeManifest } from "../validate.js";
+import { writeBundleFile } from "../write.js";
 
 /** Port the Tutti Node server binds to inside the Daytona workspace. */
 const DEFAULT_PORT = 3000;
@@ -51,6 +50,7 @@ function buildContainerEnv(env: Record<string, string>): Record<string, string> 
  * writes happen in {@link generateDaytonaBundle}.
  */
 export function buildDevcontainer(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const config = {
     name: manifest.name,
     image: DEFAULT_DEVCONTAINER_IMAGE,
@@ -109,6 +109,11 @@ export function buildDaytonaGitignore(): string {
     ".daytona/logs/",
     ".daytona/cache/",
     "",
+    "# Local env files hold real values; never track them.",
+    ".env",
+    ".env.*",
+    "!.env.example",
+    "",
   ];
   return lines.join("\n");
 }
@@ -124,6 +129,7 @@ export function buildDaytonaGitignore(): string {
  * they should edit the `WORKSPACE_DIR` variable.
  */
 export function buildDaytonaScript(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const workspaceDir = `/workspaces/${manifest.name}`;
   const lines: string[] = [
     "#!/usr/bin/env bash",
@@ -164,20 +170,13 @@ export async function generateDaytonaBundle(
   manifest: DeployManifest,
   outDir: string,
 ): Promise<void> {
-  await mkdir(outDir, { recursive: true });
-  await mkdir(resolve(outDir, ".devcontainer"), { recursive: true });
-  await mkdir(resolve(outDir, ".daytona"), { recursive: true });
+  const devcontainer = buildDevcontainer(manifest);
+  const script = buildDaytonaScript(manifest);
 
-  const devcontainerPath = resolve(outDir, ".devcontainer", "devcontainer.json");
-  const snapshotsPath = resolve(outDir, ".daytona", "snapshots.yaml");
-  const gitignorePath = resolve(outDir, ".gitignore");
-  const scriptPath = resolve(outDir, "daytona.sh");
-
-  await writeFile(devcontainerPath, buildDevcontainer(manifest), "utf-8");
-  await writeFile(snapshotsPath, buildSnapshotsYaml(), "utf-8");
-  await writeFile(gitignorePath, buildDaytonaGitignore(), "utf-8");
-  await writeFile(scriptPath, buildDaytonaScript(manifest), "utf-8");
-  await chmod(scriptPath, 0o755);
+  await writeBundleFile(outDir, ".devcontainer/devcontainer.json", devcontainer);
+  await writeBundleFile(outDir, ".daytona/snapshots.yaml", buildSnapshotsYaml());
+  await writeBundleFile(outDir, ".gitignore", buildDaytonaGitignore());
+  await writeBundleFile(outDir, "daytona.sh", script, 0o755);
 
   log.info(
     `Generated Daytona bundle for "${manifest.name}" at ${outDir}:\n` +

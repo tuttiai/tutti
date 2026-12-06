@@ -65,6 +65,16 @@ export function registerModelPrice(
  * The parts of a call's prompt that went through the provider's prompt
  * cache. Both are parts of the prompt token count, not additions to it.
  */
+/** A usable token count or dollar amount: finite and not negative. Anything else counts as absent. */
+function usable(n: number | undefined): n is number {
+  return typeof n === "number" && Number.isFinite(n) && n >= 0;
+}
+
+/** Round a dollar amount to a billionth, which hides float noise such as 0.30000000000000004 and loses no real price. */
+function roundUsd(n: number): number {
+  return Math.round(n * 1e9) / 1e9;
+}
+
 export interface CachedPromptTokens {
   /** Prompt tokens read from the cache. */
   read?: number;
@@ -105,11 +115,13 @@ export function estimateCost(
 ): number | null {
   const price = PRICES.get(model);
   if (!price) return null;
-  const read = cached.read ?? 0;
-  const written = cached.written ?? 0;
+  // A provider that omits usage gives NaN or undefined here. Unknown, not zero.
+  if (!usable(promptTokens) || !usable(completionTokens)) return null;
+  const read = usable(cached.read) ? cached.read : 0;
+  const written = usable(cached.written) ? cached.written : 0;
   const uncached = Math.max(0, promptTokens - read - written);
   const promptUnits = uncached + read * CACHE_READ_RATE + written * CACHE_WRITE_RATE;
-  return (promptUnits * price.input + completionTokens * price.output) / 1_000_000;
+  return roundUsd((promptUnits * price.input + completionTokens * price.output) / 1_000_000);
 }
 
 /**
@@ -149,10 +161,10 @@ export function getRunCost(traceId: string, tracer: TuttiTracer = getTuttiTracer
   for (const span of spans) {
     if (span.name !== "llm.completion") continue;
     const a = span.attributes;
-    prompt_tokens += a.prompt_tokens ?? 0;
-    completion_tokens += a.completion_tokens ?? 0;
-    total_tokens += a.total_tokens ?? 0;
-    if (a.cost_usd !== undefined) {
+    prompt_tokens += usable(a.prompt_tokens) ? a.prompt_tokens : 0;
+    completion_tokens += usable(a.completion_tokens) ? a.completion_tokens : 0;
+    total_tokens += usable(a.total_tokens) ? a.total_tokens : 0;
+    if (usable(a.cost_usd)) {
       cost_usd += a.cost_usd;
       anyCost = true;
     }
@@ -162,7 +174,7 @@ export function getRunCost(traceId: string, tracer: TuttiTracer = getTuttiTracer
     prompt_tokens,
     completion_tokens,
     total_tokens,
-    cost_usd: anyCost ? cost_usd : null,
+    cost_usd: anyCost ? roundUsd(cost_usd) : null,
   };
 }
 
@@ -227,8 +239,9 @@ export function buildTraceSummaries(
     let anyCost = false;
     for (const s of traceSpans) {
       if (s.name !== "llm.completion") continue;
-      total_tokens += s.attributes.total_tokens ?? 0;
-      if (s.attributes.cost_usd !== undefined) {
+      const tokens = s.attributes.total_tokens;
+      total_tokens += usable(tokens) ? tokens : 0;
+      if (usable(s.attributes.cost_usd)) {
         cost_usd += s.attributes.cost_usd;
         anyCost = true;
       }
@@ -243,7 +256,7 @@ export function buildTraceSummaries(
       duration_ms: root.duration_ms ?? null,
       status: root.status,
       total_tokens,
-      cost_usd: anyCost ? cost_usd : null,
+      cost_usd: anyCost ? roundUsd(cost_usd) : null,
     });
   }
 

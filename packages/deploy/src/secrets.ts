@@ -1,7 +1,7 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, resolve, isAbsolute, join } from "node:path";
 
-import type { DeployManifest } from "./types.js";
+import { __INTERNAL, type DeployManifest } from "./types.js";
 
 /**
  * Result of {@link validateSecrets}. `passed` is shorthand for `errors.length === 0`
@@ -352,6 +352,11 @@ export function validateSecrets(
  * so a CI diff against a checked-in copy actually shows real changes.
  */
 export function buildEnvExample(required: string[]): string {
+  for (const name of required) {
+    if (!__INTERNAL.ENV_NAME_PATTERN.test(name)) {
+      throw new Error(`buildEnvExample: "${name}" is not a valid env var name (expected /^[A-Z_][A-Z0-9_]*$/).`);
+    }
+  }
   const lines: string[] = [];
   lines.push("# Required env vars detected by `tutti-ai deploy`.");
   lines.push("# Set these before deploying. Replace each <placeholder> with a real value.");

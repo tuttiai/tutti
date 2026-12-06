@@ -11,6 +11,22 @@ export const DEFAULT_CHECKPOINT_TTL_SECONDS = 604_800;
 
 const DEFAULT_PREFIX = "tutti:checkpoint";
 
+/**
+ * Atomic save. KEYS: turn key, latest key. ARGV: checkpoint JSON, turn, TTL.
+ * Writes the turn key, then moves the `latest` pointer only when it is
+ * absent, malformed or not ahead of this turn (`<=`, so re-saving the
+ * current latest turn still refreshes its TTL).
+ */
+const ADVANCE_LATEST_SCRIPT = `
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3])
+local current = tonumber(redis.call('GET', KEYS[2]))
+if current == nil or current <= tonumber(ARGV[2]) then
+  redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])
+  return 1
+end
+return 0
+`;
+
 // Session IDs must not contain characters that would break our key pattern
 // or SCAN match. UUIDs and hex strings pass cleanly; anything else is rejected.
 const SESSION_ID_RE = /^[A-Za-z0-9._-]+$/;
@@ -31,8 +47,8 @@ export interface RedisCheckpointStoreOptions {
  * - `{prefix}:{session_id}:{turn}` — JSON-encoded {@link Checkpoint}
  * - `{prefix}:{session_id}:latest` — numeric turn pointer
  *
- * Every `save` writes both keys in a single pipeline and applies the
- * configured TTL to each. `loadLatest` does a two-hop read
+ * Every `save` writes both keys in one atomic Lua script, applies the
+ * configured TTL to each, and never moves `latest` to a lower turn. `loadLatest` does a two-hop read
  * (latest pointer → turn key). `delete` / `list` use `SCAN` so a
  * thousand-checkpoint session doesn't block the Redis event loop the way
  * `KEYS` would.
@@ -60,30 +76,24 @@ export class RedisCheckpointStore implements CheckpointStore {
     const turnKey = this.turnKey(checkpoint.session_id, checkpoint.turn);
     const latestKey = this.latestKey(checkpoint.session_id);
 
-    // NOTE: the `latest` pointer is bumped unconditionally per the spec.
-    // Out-of-order saves (turn 5 then turn 3) will leave the pointer at
-    // the most recently written turn, not the numerically highest. In
-    // practice checkpoints are written in order, so this is a reasonable
-    // trade-off for the simpler / cheaper pipeline.
-    const pipeline = this.client.pipeline();
-    pipeline.set(turnKey, JSON.stringify(checkpoint), "EX", this.ttl);
-    pipeline.set(latestKey, String(checkpoint.turn), "EX", this.ttl);
-    const results = await pipeline.exec();
-
-    // pipeline.exec() returns [[err, result], ...] — per-command failures
-    // are NOT thrown. Without this check an OOM or auth drift on either
-    // SET would leave the caller thinking the checkpoint was durable.
-    if (results === null) {
-      throw new Error(
-        "RedisCheckpointStore: pipeline aborted before any command ran",
+    // The turn key is always written (re-saving a turn replaces it). The
+    // `latest` pointer only moves forward: the compare-and-set runs inside
+    // Redis, so two saves that race cannot leave it on the older turn.
+    try {
+      await this.client.eval(
+        ADVANCE_LATEST_SCRIPT,
+        2,
+        turnKey,
+        latestKey,
+        JSON.stringify(checkpoint),
+        String(checkpoint.turn),
+        String(this.ttl),
       );
-    }
-    for (const [err] of results) {
-      if (err) {
-        throw new Error(
-          "RedisCheckpointStore: save failed — " + err.message,
-        );
-      }
+    } catch (err) {
+      throw new Error(
+        "RedisCheckpointStore: save failed — " +
+          (err instanceof Error ? err.message : String(err)),
+      );
     }
   }
 

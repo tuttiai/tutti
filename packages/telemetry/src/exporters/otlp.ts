@@ -1,5 +1,6 @@
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 
+import { sanitiseSpan } from "../redact.js";
 import type { TuttiSpan } from "../types.js";
 import { legacySpanNaming } from "../semconv/naming.js";
 import { tuttiSpanToReadableSpan } from "./otlp-adapter.js";
@@ -51,6 +52,21 @@ export interface OTLPExporterOptions {
   onError?: (err: unknown, attempt: number) => void;
 }
 
+/** Reject any endpoint that is not plain http(s), such as `file:`, `data:` or `javascript:`. */
+function assertHttpEndpoint(endpoint: string): void {
+  let protocol: string;
+  try {
+    protocol = new URL(endpoint).protocol;
+  } catch {
+    throw new Error("OTLPExporter: endpoint is not a valid URL, expected http(s)://host/v1/traces");
+  }
+  if (protocol !== "http:" && protocol !== "https:") {
+    throw new Error(
+      `OTLPExporter: endpoint scheme "${protocol}" is not allowed, use http: or https:`,
+    );
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /*  Exporter                                                           */
 /* ------------------------------------------------------------------ */
@@ -75,8 +91,19 @@ export class OTLPExporter implements SpanExporter {
   private timer: ReturnType<typeof setInterval> | undefined;
   private inFlight: Promise<void> | undefined;
   private shuttingDown = false;
+  /** Auth headers live in a true private field, so logging or serialising the exporter cannot show them. */
+  readonly #headers: Readonly<Record<string, string>>;
+  private readonly opts: Omit<OTLPExporterOptions, "headers">;
 
-  constructor(private readonly opts: OTLPExporterOptions) {
+  /**
+   * @throws {Error} When `endpoint` is not an `http:` or `https:` URL. The
+   *   message names the scheme only, never the URL, which may carry credentials.
+   */
+  constructor(options: OTLPExporterOptions) {
+    assertHttpEndpoint(options.endpoint);
+    const { headers, ...opts } = options;
+    this.#headers = { ...headers };
+    this.opts = opts;
     const intervalMs = opts.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
     this.timer = setInterval(() => {
       void this.flush();
@@ -153,7 +180,7 @@ export class OTLPExporter implements SpanExporter {
 
   private async send(batch: TuttiSpan[]): Promise<void> {
     const payloadBytes = JsonTraceSerializer.serializeRequest(
-      batch.map((span) => tuttiSpanToReadableSpan(span, legacySpanNaming)),
+      batch.map((span) => tuttiSpanToReadableSpan(sanitiseSpan(span), legacySpanNaming)),
     );
     if (!payloadBytes) return; // serialiser produced nothing — drop silently
     // Decode to string: JsonTraceSerializer's output is UTF-8 JSON, and
@@ -172,7 +199,7 @@ export class OTLPExporter implements SpanExporter {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              ...this.opts.headers,
+              ...this.#headers,
             },
             body: payload,
             signal: controller.signal,
