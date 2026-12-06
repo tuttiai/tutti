@@ -17,6 +17,7 @@ import type {
   Tool,
   ToolContext,
   ToolDefinition,
+  ToolResult,
   ToolResultBlock,
   ToolUseBlock,
   TokenUsage,
@@ -1721,58 +1722,42 @@ export class AgentRunner {
         }
 
         // Cache lookup on the parsed input so semantically-equal inputs hit.
+        // A hit skips only the execution: the cache holds the raw result, so
+        // it still passes the afterToolCall hooks, redaction and the injection
+        // scan below, exactly like a fresh one.
+        let cached: ToolResult | null = null;
         if (cacheable && this.toolCache) {
-          const cached = await this.toolCache.get(scopedTool, parsed);
-          if (cached) {
-            this.events.emit({
-              type: "cache:hit",
-              agent_name: context.agent_name,
-              tool: block.name,
-            });
-            this.events.emit({
-              type: "tool:end",
-              agent_name: context.agent_name,
-              tool_name: block.name,
-              result: cached,
-            });
-            pushAudit(cached.is_error !== true);
-            return {
-              type: "tool_result" as const,
-              tool_use_id: block.id,
-              content: PromptGuard.wrap(block.name, cached.content),
-              is_error: cached.is_error,
-            };
-          }
+          cached = await this.toolCache.get(scopedTool, parsed);
           this.events.emit({
-            type: "cache:miss",
+            type: cached ? "cache:hit" : "cache:miss",
             agent_name: context.agent_name,
             tool: block.name,
           });
         }
 
-        // The last point before the tool acts. An approval granted after
-        // the caller left, or a sibling call that saw the abort, stops here.
-        throwIfAborted(signal);
+        let result: ToolResult;
+        if (cached) {
+          result = cached;
+        } else {
+          // The last point before the tool acts. An approval granted after
+          // the caller left, or a sibling call that saw the abort, stops here.
+          throwIfAborted(signal);
 
-        // Each call gets its own signal and progress reporter; a timeout aborts it.
-        const call = callContext(context, { block, events: this.events, runSignal: signal });
-        let result = await this.executeWithTimeout(
-          () => toolCallScope.run(scopeFor(block.id, context.session_id, signal), () => tool.execute(parsed, call.context)),
-          timeoutMs,
-          block.name,
-        )
-          .catch((error: unknown) => call.fail(error))
-          .finally(() => call.settle());
+          // Each call gets its own signal and progress reporter; a timeout aborts it.
+          const call = callContext(context, { block, events: this.events, runSignal: signal });
+          result = await this.executeWithTimeout(
+            () => toolCallScope.run(scopeFor(block.id, context.session_id, signal), () => tool.execute(parsed, call.context)),
+            timeoutMs,
+            block.name,
+          )
+            .catch((error: unknown) => call.fail(error))
+            .finally(() => call.settle());
 
-        // Populate cache with the successful raw result. Skip error results
-        // so transient failures don't get pinned for minutes.
-        if (cacheable && this.toolCache && !result.is_error) {
-          await this.toolCache.set(
-            scopedTool,
-            parsed,
-            result,
-            cacheCfg?.ttl_ms,
-          );
+          // Populate cache with the successful raw result. Skip error results
+          // so transient failures don't get pinned for minutes.
+          if (cacheable && this.toolCache && !result.is_error) {
+            await this.toolCache.set(scopedTool, parsed, result, cacheCfg?.ttl_ms);
+          }
         }
 
         // afterToolCall hooks — may modify result
