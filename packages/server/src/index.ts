@@ -6,6 +6,7 @@ import { registerRequestId } from "./middleware/request-id.js";
 import { registerCors } from "./middleware/cors.js";
 import { registerRateLimit } from "./middleware/rate-limit.js";
 import { registerAuth, resolveApiKey } from "./middleware/auth.js";
+import { registerHostGuard } from "./middleware/host-guard.js";
 import { registerErrorHandler } from "./middleware/errors.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerRunRoute } from "./routes/run.js";
@@ -47,6 +48,8 @@ import type { ServerConfig } from "./config.js";
  *  1. Request ID — attaches `x-request-id` to every response.
  *  2. CORS — resolves from config / `TUTTI_ALLOWED_ORIGINS` / `"*"`.
  *  3. Rate limit — 60 req/min per API key by default.
+ *  3b. Host guard — loopback binds refuse a non-loopback `Host` on the
+ *      unauthenticated subtrees (DNS rebinding).
  *  4. Bearer auth — fail-closed API key verification.
  *  5. Global error handler — maps TuttiError subtypes to HTTP status codes.
  *  6. Routes — /health, /run, /run/stream, /sessions/:id.
@@ -87,6 +90,7 @@ export async function createServer(config: ServerConfig): Promise<FastifyInstanc
   const publicPrefixes: string[] = [];
   if (studioEnabled) publicPrefixes.push("/studio");
   if (realtimeEnabled) publicPrefixes.push(...REALTIME_PUBLIC_PATHS);
+  registerHostGuard(app, { bind_host: config.host, protected_prefixes: publicPrefixes });
   registerAuth(app, {
     api_key: resolveApiKey(config.api_key),
     ...(publicPrefixes.length > 0 ? { public_path_prefixes: publicPrefixes } : {}),
