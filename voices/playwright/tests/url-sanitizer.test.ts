@@ -15,6 +15,15 @@ const BLOCKED = [
   "http://[fe80::1]/",
   "http://[::ffff:169.254.169.254]/",
   "HTTP://10.0.0.1/",
+  "http://[::a9fe:a9fe]/",
+  "http://[::2]/",
+  "http://[64:ff9b::a9fe:a9fe]/",
+  "http://[64:ff9b::a00:1]/",
+  "http://[64:ff9b:1::7f00:1]/",
+  "http://[2002:a9fe:a9fe::1]/",
+  "http://[2002:c0a8:101::1]/",
+  "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/",
+  "http://[fec0::1]/",
   "file:///etc/passwd",
   "javascript:alert(1)",
   "data:text/html,x",
@@ -26,7 +35,7 @@ describe("playwright UrlSanitizer", () => {
     expect(() => UrlSanitizer.validate(url)).toThrow();
   });
 
-  it.each(["https://example.com/", "HTTPS://Example.com/x", "http://93.184.216.34/"])("accepts %s", (url) => {
+  it.each(["https://example.com/", "HTTPS://Example.com/x", "http://93.184.216.34/", "http://[64:ff9b::808:808]/", "http://[2002:808:808::]/", "http://[2606:4700::1111]/", "http://[::1]/", "http://[::7f00:1]/", "http://[64:ff9b::7f00:1]/", "http://127.0.0.1/"])("accepts %s", (url) => {
     expect(() => UrlSanitizer.validate(url)).not.toThrow();
   });
 });
