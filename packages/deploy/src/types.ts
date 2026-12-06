@@ -65,6 +65,12 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
   /ghp_[a-zA-Z0-9]{36}/, // GitHub PAT
   /AIza[a-zA-Z0-9-_]{35}/, // Google API key
   /^Bearer [a-zA-Z0-9-_.]{20,}$/, // Bearer tokens
+  /(?<![a-zA-Z0-9])sk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}/, // OpenAI project keys
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, // PEM private keys
+  /(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])/, // AWS access key id
+  /xox[abprs]-[a-zA-Z0-9-]{10,}/, // Slack tokens
+  /(?:gh[sour]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{22,})/, // GitHub tokens
+  /[rs]k_live_[a-zA-Z0-9]{24,}/, // Stripe live keys
 ];
 
 const NameSchema = z
@@ -74,6 +80,18 @@ const NameSchema = z
   .refine(
     isValidDeployName,
     "name must be lowercase alphanumeric with hyphens (e.g. 'my-agent')",
+  );
+
+/**
+ * Regions are platform identifiers (`iad`, `us-east-1`, `ENAM`, `auto`): ASCII
+ * letters, digits, dots, underscores and hyphens, starting with an
+ * alphanumeric, at most 64 characters. Nothing else is a region on any target.
+ */
+const RegionSchema = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+    "region must be a platform region id such as 'iad', 'us-east-1' or 'auto'",
   );
 
 const EnvNameSchema = z
@@ -149,13 +167,40 @@ export const DeployConfigSchema = z
   .object({
     target: DeployTargetSchema,
     name: NameSchema.optional(),
-    region: z.string().min(1).optional(),
+    region: RegionSchema.optional(),
     env: z.record(EnvNameSchema, z.string()).optional(),
     secrets: z.array(EnvNameSchema).optional(),
     scale: ScaleSchema.optional(),
     healthCheck: HealthCheckSchema.optional(),
   })
   .strict();
+
+/**
+ * Shape check for a {@link DeployManifest}, run by every bundler before it
+ * writes anything. `buildDeployManifest` output always passes; a manifest
+ * built by hand is held to the same allowlists, so a name, region or env var
+ * name can never carry a quote, newline or shell syntax into a generated file.
+ * Env values are free text and are escaped per output format instead.
+ * @internal
+ */
+export const DeployManifestSchema = z.object({
+  agent_name: z.string(),
+  target: DeployTargetSchema,
+  name: NameSchema,
+  region: RegionSchema,
+  env: z.record(EnvNameSchema, z.string()),
+  secrets: z.array(EnvNameSchema),
+  scale: z.object({
+    minInstances: z.number().int().min(0),
+    maxInstances: z.number().int().min(1),
+    memory: z.string().regex(/^\d+(mb|gb)$/i).optional(),
+  }),
+  healthCheck: z.object({
+    path: z.string().regex(HEALTH_PATH_PATTERN, "healthCheck.path is not a plain URL path"),
+    intervalSeconds: z.number().int().positive(),
+  }),
+  services: z.object({ postgres: z.boolean(), redis: z.boolean() }),
+});
 
 /**
  * Configuration block describing how to deploy an agent's Tutti runtime.

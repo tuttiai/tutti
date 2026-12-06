@@ -2,6 +2,7 @@ export class SecretsManager {
   private static redactPatterns = [
     /sk-ant-[a-zA-Z0-9-_]{20,}/g, // Anthropic keys
     /sk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}/g, // OpenAI project, service-account and admin keys
+    /sk-or-[a-zA-Z0-9]+-[a-zA-Z0-9_-]{20,}/g, // OpenRouter keys
     /sk-[a-zA-Z0-9]{20,}/g, // OpenAI keys
     /gh[pousr]_[a-zA-Z0-9]{36,}/g, // GitHub personal, OAuth, user, server and refresh tokens
     /github_pat_[a-zA-Z0-9_]{22,}/g, // GitHub fine-grained personal access tokens
