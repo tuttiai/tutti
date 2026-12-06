@@ -21,7 +21,7 @@ vi.mock("openai", () => {
 });
 
 const { OpenAIProvider } = await import("../src/providers/openai.js");
-const { AuthenticationError } = await import("../src/errors.js");
+const { AuthenticationError, ProviderError } = await import("../src/errors.js");
 
 beforeEach(() => {
   constructorSpy.mockReset();
@@ -180,5 +180,25 @@ describe("OpenAIProvider", () => {
     const last = out.at(-1);
     expect(last?.type).toBe("usage");
     expect(last?.stop_reason).toBe("tool_use");
+  });
+});
+
+describe("OpenAIProvider stream-start failures", () => {
+  it("maps a 429 at stream start to a ProviderError, which withRetry retries", async () => {
+    createSpy.mockRejectedValue(new Error("429 Rate limit reached for gpt-4o-mini"));
+    const provider = new OpenAIProvider({ api_key: "test-key" });
+    const drain = async (): Promise<void> => {
+      for await (const chunk of provider.stream(baseRequest)) void chunk;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(ProviderError);
+  });
+
+  it("maps a bad key at stream start to an AuthenticationError", async () => {
+    createSpy.mockRejectedValue(new Error("Incorrect API key provided: ..."));
+    const provider = new OpenAIProvider({ api_key: "test-key" });
+    const drain = async (): Promise<void> => {
+      for await (const chunk of provider.stream(baseRequest)) void chunk;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(AuthenticationError);
   });
 });

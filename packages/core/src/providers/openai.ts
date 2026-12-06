@@ -229,10 +229,12 @@ export class OpenAIProvider implements LLMProvider {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       logger.error({ error: msg, provider: "openai" }, "Provider stream failed");
-      throw new Error(
-        `OpenAI API error: ${msg}\n` +
-        `Check that OPENAI_API_KEY is set correctly in your .env file.`,
-      );
+      // Same mapping as chat(): the runner retries only a ProviderError, so a
+      // plain Error here would end the run on a 429 or 5xx at stream start.
+      if (msg.includes("Incorrect API key") || msg.includes("authentication")) {
+        throw new AuthenticationError("openai");
+      }
+      throw new ProviderError(`OpenAI API error: ${msg}`, { provider: "openai" });
     }
 
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
