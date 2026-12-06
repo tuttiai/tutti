@@ -285,7 +285,8 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
 
   /**
    * Trim the user's row count back to {@link maxMemoriesPerUser},
-   * keeping the highest-importance + most-recent rows. Errors logged
+   * keeping the highest-importance + most-recent live rows. Expired rows
+   * are outside the kept set, so they never count against the cap. Errors logged
    * not thrown — eviction is best-effort.
    */
   private async enforceCap(user_id: string): Promise<void> {
@@ -294,6 +295,7 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
         "DELETE FROM " + this.table + " WHERE user_id = $1 AND id NOT IN (" +
           "SELECT id FROM " + this.table + " " +
           "WHERE user_id = $1 " +
+          "AND (expires_at IS NULL OR expires_at > NOW()) " +
           "ORDER BY importance DESC, created_at DESC " +
           "LIMIT $2" +
           ")",
