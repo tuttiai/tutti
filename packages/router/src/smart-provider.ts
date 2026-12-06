@@ -14,6 +14,7 @@ import type {
   LLMProvider,
   StreamChunk,
 } from "@tuttiai/types";
+import { assertValidConfig, safeNotify } from "./config-schema.js";
 import { HeuristicClassifier } from "./heuristic.js";
 import { LLMClassifier } from "./llm-classifier.js";
 import type {
@@ -59,7 +60,7 @@ export class SmartProvider implements LLMProvider {
   private lastDecision?: RoutingDecision;
 
   constructor(config: SmartProviderConfig) {
-    if (!config.tiers.length) throw new Error("SmartProvider requires at least one tier");
+    assertValidConfig(config);
     this.config = config;
     this.classifier = this.buildClassifier();
   }
@@ -89,22 +90,26 @@ export class SmartProvider implements LLMProvider {
     const { chosen, reason } = await this.resolveTier(request, override);
     const decision = this.recordDecision(chosen, request, reason);
     this.lastDecision = decision;
-    this.config.on_decision?.(decision);
+    safeNotify(() => this.config.on_decision?.(decision));
 
     try {
       return await chosen.provider.chat({ ...request, model: chosen.model });
     } catch (err) {
       const fallback = this.config.tiers.find((t) => t.tier === "fallback");
       const sameProvider = fallback?.provider === chosen.provider;
-      if (fallback && fallback !== chosen && !(sameProvider && isNonRetryable(err))) {
+      const cancelled = request.signal?.aborted === true;
+      if (fallback && fallback !== chosen && !cancelled && !(sameProvider && isNonRetryable(err))) {
         const errorMsg = err instanceof Error ? err.message : String(err);
-        this.config.on_fallback?.({
-          from_model: chosen.model,
-          to_model: fallback.model,
-          error: errorMsg,
-        });
+        safeNotify(() =>
+          this.config.on_fallback?.({
+            from_model: chosen.model,
+            to_model: fallback.model,
+            error: errorMsg,
+          }),
+        );
         this.lastDecision = this.recordDecision(fallback, request, `fallback after error: ${errorMsg}`);
-        this.config.on_decision?.(this.lastDecision);
+        const fellBack = this.lastDecision;
+        safeNotify(() => this.config.on_decision?.(fellBack));
         return await fallback.provider.chat({ ...request, model: fallback.model });
       }
       throw err;
@@ -121,7 +126,7 @@ export class SmartProvider implements LLMProvider {
     const { chosen, reason } = await this.resolveTier(request, override);
     const decision = this.recordDecision(chosen, request, reason);
     this.lastDecision = decision;
-    this.config.on_decision?.(decision);
+    safeNotify(() => this.config.on_decision?.(decision));
     yield* chosen.provider.stream({ ...request, model: chosen.model });
   }
 
@@ -195,7 +200,8 @@ export class SmartProvider implements LLMProvider {
     if (tier.pricing) {
       return { input: tier.pricing.input_per_m, output: tier.pricing.output_per_m };
     }
-    const fromTable = PRICING[tier.model];
+    // hasOwn: a model id such as "constructor" must not resolve to a prototype member.
+    const fromTable = Object.hasOwn(PRICING, tier.model) ? PRICING[tier.model] : undefined;
     if (fromTable) return fromTable;
     return { input: 1, output: 5 };
   }

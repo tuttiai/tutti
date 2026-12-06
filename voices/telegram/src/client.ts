@@ -235,7 +235,7 @@ export interface TelegramClientOptions {
  * message back as a ToolResult via `guardClient`.
  */
 export type TelegramClient =
-  | { kind: "ready"; wrapper: TelegramClientWrapper }
+  | { kind: "ready"; wrapper: TelegramClientWrapper; secrets?: readonly string[] }
   | { kind: "missing"; message: string };
 
 /**
@@ -256,5 +256,6 @@ export function createTelegramClient(options: TelegramClientOptions = {}): Teleg
   return {
     kind: "ready",
     wrapper: TelegramClientWrapper.forToken(token, options.clientFactory),
+    secrets: [token],
   };
 }
