@@ -33,6 +33,17 @@ describe("SecretsManager additional token formats", () => {
     expect(result).toEqual({ nested: { token: "[REDACTED]" }, note: "ok" });
   });
 
+  it("redacts a Telegram bot token inside a Bot API URL, where it follows a letter", () => {
+    const token = SECRETS["Telegram bot token"] ?? "";
+    const url = "https://api.telegram.org/bot" + token + "/sendMessage";
+    expect(SecretsManager.redact(url)).toBe("https://api.telegram.org/bot[REDACTED]/sendMessage");
+  });
+
+  it("redacts a Telegram bot token that ends in a dash", () => {
+    const token = "123456789" + ":" + "AAH" + "x".repeat(31) + "-";
+    expect(SecretsManager.redact("url /bot" + token + "/getMe")).toBe("url /bot[REDACTED]/getMe");
+  });
+
   it("leaves ordinary prose, ids and timestamps alone", () => {
     const text = [
       "The sky is blue, and task-ids like task_live_status or rk_test are plain words.",
