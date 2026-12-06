@@ -1,5 +1,6 @@
 import type { Permission, Tool, Voice } from "@tuttiai/types";
 import { SecretsManager } from "@tuttiai/core";
+import { hasHeaderBreak } from "./utils/validate.js";
 import {
   EmailClientWrapper,
   type EmailClientWrapperOptions,
@@ -51,7 +52,7 @@ export interface EmailClientOptions {
  * message back as a ToolResult via `guardClient`.
  */
 export type EmailClient =
-  | { kind: "ready"; wrapper: EmailClientWrapper }
+  | { kind: "ready"; wrapper: EmailClientWrapper; secrets?: readonly string[] }
   | { kind: "missing"; message: string };
 
 /**
@@ -68,6 +69,13 @@ export function createEmailClient(options: EmailClientOptions): EmailClient {
     options.imap.password ?? SecretsManager.optional("TUTTI_EMAIL_IMAP_PASSWORD") ?? sharedPass;
   const smtpPass =
     options.smtp.password ?? SecretsManager.optional("TUTTI_EMAIL_SMTP_PASSWORD") ?? sharedPass;
+  if (hasHeaderBreak(options.from)) {
+    return {
+      kind: "missing",
+      message:
+        "Email voice `from` must be a single line: it contains a line break or NUL character, which would let a header be injected into every message.",
+    };
+  }
   if (!imapPass) {
     return {
       kind: "missing",
@@ -108,6 +116,7 @@ export function createEmailClient(options: EmailClientOptions): EmailClient {
   return {
     kind: "ready",
     wrapper: EmailClientWrapper.forKey(key, wrapperOptions),
+    secrets: [imapPass, smtpPass],
   };
 }
 

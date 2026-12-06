@@ -64,6 +64,26 @@ export interface EmailSendArgs {
   html?: string;
 }
 
+/**
+ * Defence in depth against header injection: nodemailer folds most values,
+ * but a CR, LF or NUL in an address, subject or Message-ID is never valid,
+ * so refuse it before it reaches the transport.
+ */
+function assertNoHeaderBreaks(args: EmailSendArgs): void {
+  const values = [
+    args.subject,
+    args.inReplyTo,
+    ...[args.to, args.cc, args.bcc, args.references].flatMap((v) =>
+      v === undefined ? [] : Array.isArray(v) ? v : [v],
+    ),
+  ];
+  for (const v of values) {
+    if (v !== undefined && /[\r\n\0]/.test(v)) {
+      throw new Error("Refusing to send: a header value contains a line break or NUL character.");
+    }
+  }
+}
+
 /** Constructor / forKey options for {@link EmailClientWrapper}. */
 export interface EmailClientWrapperOptions {
   imap: ImapConnectOptions;
@@ -246,6 +266,7 @@ export class EmailClientWrapper {
 
   /** Send an email. Use `inReplyTo` + `references` to thread replies. */
   async send(args: EmailSendArgs): Promise<SmtpSendInfo> {
+    assertNoHeaderBreaks(args);
     const transport = this.getSmtp();
     const sendArgs: SmtpSendArgs = {
       from: this.options.from,
@@ -273,10 +294,10 @@ export class EmailClientWrapper {
     if (args.since) filter.since = args.since;
     const limit = args.limit ?? 10;
     const out: EmailListEntry[] = [];
-    let count = 0;
+    // IMAP yields oldest first. Keep a sliding window of the newest `limit`
+    // entries so "recent" means recent, rather than the first N ever received.
     for await (const msg of imap.fetch(filter, { envelope: true, uid: true })) {
-      if (count >= limit) break;
-      count++;
+      if (out.length >= limit) out.shift();
       const entry: EmailListEntry = { uid: msg.uid, unread: filter.seen === false };
       if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
       const sender = msg.envelope?.from?.[0];
