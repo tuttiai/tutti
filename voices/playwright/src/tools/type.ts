@@ -26,7 +26,9 @@ export function createTypeTool(browser: BrowserManager): Tool<z.infer<typeof par
           await locator.clear();
         }
         await locator.fill(input.text);
-        return { content: `Typed "${input.text}" into ${input.selector}` };
+        // The text is deliberately not echoed: it may be a password or token.
+        const count = input.text.length;
+        return { content: `Typed ${count} character${count === 1 ? "" : "s"} into ${input.selector}` };
       } catch (error) {
         return { content: pwErrorMessage(error, input.selector), is_error: true };
       }

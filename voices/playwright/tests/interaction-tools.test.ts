@@ -50,6 +50,17 @@ describe("type", () => {
     expect(result.is_error).toBeUndefined();
   });
 
+  it("reports the selector and character count, never the typed text", async () => {
+    const locator = { waitFor: async () => undefined, clear: async () => undefined, fill: vi.fn(async () => undefined) };
+    const tool = createTypeTool(managerFor({ locator: () => locator }));
+    const result = await tool.execute(tool.parameters.parse({ selector: "#password", text: "hunter2-secret" }), ctx);
+    expect(result.content).toBe("Typed 14 characters into #password");
+    expect(result.content).not.toContain("hunter2");
+    expect(locator.fill).toHaveBeenCalledWith("hunter2-secret");
+    const single = await tool.execute(tool.parameters.parse({ selector: "#q", text: "x" }), ctx);
+    expect(single.content).toBe("Typed 1 character into #q");
+  });
+
   it("does not clear when clear_first is false, and reports a fill failure", async () => {
     const locator = {
       waitFor: async () => undefined,
@@ -64,29 +75,65 @@ describe("type", () => {
 });
 
 describe("select_option", () => {
+  const options = [
+    { value: "a", label: "Apple" },
+    { value: "banana", label: "Banana" },
+  ];
+
+  function selectLocator(selectOption: ReturnType<typeof vi.fn>): Record<string, unknown> {
+    return { evaluate: vi.fn(async () => options), selectOption };
+  }
+
   it("selects by label", async () => {
     const selectOption = vi.fn(async () => ["a"]);
-    const tool = createSelectOptionTool(managerFor({ locator: () => ({ selectOption }) }));
+    const tool = createSelectOptionTool(managerFor({ locator: () => selectLocator(selectOption) }));
     const result = await tool.execute(tool.parameters.parse({ selector: "#s", value: "Apple" }), ctx);
+    expect(selectOption).toHaveBeenCalledTimes(1);
     expect(selectOption).toHaveBeenCalledWith({ label: "Apple" });
-    expect(result.content).toContain("(1 option)");
+    expect(result.content).toBe('Selected "Apple" from #s (1 option)');
   });
 
-  it("falls back to the option value when no label matches", async () => {
-    const selectOption = vi.fn(async (arg: unknown) => {
-      if (typeof arg === "object") throw new Error("no label");
-      return ["x", "y"];
-    });
-    const tool = createSelectOptionTool(managerFor({ locator: () => ({ selectOption }) }));
-    const result = await tool.execute(tool.parameters.parse({ selector: "#s", value: "apple" }), ctx);
+  it("selects by value in a single call, without a failed label attempt first", async () => {
+    const selectOption = vi.fn(async () => ["banana", "banana"]);
+    const tool = createSelectOptionTool(managerFor({ locator: () => selectLocator(selectOption) }));
+    const result = await tool.execute(tool.parameters.parse({ selector: "#s", value: "banana" }), ctx);
+    expect(selectOption).toHaveBeenCalledTimes(1);
+    expect(selectOption).toHaveBeenCalledWith({ value: "banana" });
     expect(result.content).toContain("(2 options)");
   });
 
-  it("returns an error when neither matches", async () => {
-    const selectOption = async (): Promise<string[]> => Promise.reject(new Error("no option"));
-    const tool = createSelectOptionTool(managerFor({ locator: () => ({ selectOption }) }));
+  it("prefers the label when a label and a value both match", async () => {
+    const selectOption = vi.fn(async () => ["a"]);
+    const tool = createSelectOptionTool(
+      managerFor({
+        locator: () => ({
+          evaluate: async () => [
+            { value: "x", label: "y" },
+            { value: "y", label: "z" },
+          ],
+          selectOption,
+        }),
+      }),
+    );
+    await tool.execute(tool.parameters.parse({ selector: "#s", value: "y" }), ctx);
+    expect(selectOption).toHaveBeenCalledWith({ label: "y" });
+  });
+
+  it("returns an error without selecting when neither label nor value matches", async () => {
+    const selectOption = vi.fn(async () => ["a"]);
+    const tool = createSelectOptionTool(managerFor({ locator: () => selectLocator(selectOption) }));
     const result = await tool.execute(tool.parameters.parse({ selector: "#s", value: "zzz" }), ctx);
     expect(result.is_error).toBe(true);
+    expect(result.content).toContain('No option with label or value "zzz"');
+    expect(selectOption).not.toHaveBeenCalled();
+  });
+
+  it("returns the failure instead of throwing when the element cannot be read", async () => {
+    const locator = { evaluate: async () => Promise.reject(new Error("Timeout 10000ms exceeded")) };
+    const tool = createSelectOptionTool(managerFor({ locator: () => locator }));
+    const result = await tool.execute(tool.parameters.parse({ selector: "#s", value: "a" }), ctx);
+    expect(result.is_error).toBe(true);
+    expect(result.content).toBe("Browser error (#s): Timeout 10000ms exceeded");
   });
 });
 

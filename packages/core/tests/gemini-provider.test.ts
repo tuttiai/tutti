@@ -104,10 +104,104 @@ describe("GeminiProvider", () => {
     expect(result.stop_reason).toBe("tool_use");
     expect(result.content).toContainEqual({
       type: "tool_use",
-      id: "search",
+      id: expect.stringMatching(/^gemini_call_/),
       name: "search",
       input: { q: "tutti" },
     });
+  });
+
+  it("gives parallel calls to one function distinct ids on chat()", async () => {
+    generateContentSpy.mockResolvedValue({
+      response: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { functionCall: { name: "search", args: { q: "a" } } },
+                { functionCall: { name: "search", args: { q: "b" } } },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const provider = new GeminiProvider({ api_key: "AIzaTest" });
+    const result = await provider.chat(baseRequest);
+    const ids = result.content.flatMap((b) => (b.type === "tool_use" ? [b.id] : []));
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("gives parallel calls to one function distinct ids on stream()", async () => {
+    async function* stream() {
+      yield {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { functionCall: { name: "search", args: { q: "a" } } },
+                { functionCall: { name: "search", args: { q: "b" } } },
+              ],
+            },
+          },
+        ],
+      };
+    }
+    generateContentStreamSpy.mockResolvedValue({
+      stream: stream(),
+      response: Promise.resolve({ candidates: [{ finishReason: "STOP" }] }),
+    });
+    const provider = new GeminiProvider({ api_key: "AIzaTest" });
+    const ids: string[] = [];
+    for await (const c of provider.stream(baseRequest)) {
+      if (c.type === "tool_use") ids.push(c.tool.id);
+    }
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("sends each functionResponse under the called function's name, in order", async () => {
+    generateContentSpy.mockResolvedValue({
+      response: { candidates: [{ content: { parts: [{ text: "ok" }] } }] },
+    });
+    const provider = new GeminiProvider({ api_key: "AIzaTest" });
+    await provider.chat({
+      ...baseRequest,
+      messages: [
+        { role: "user", content: "go" },
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_use", id: "gemini_call_1", name: "search", input: { q: "a" } },
+            { type: "tool_use", id: "gemini_call_2", name: "fetch", input: {} },
+            { type: "tool_use", id: "gemini_call_3", name: "search", input: { q: "b" } },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "gemini_call_1", content: "r1" },
+            { type: "tool_result", tool_use_id: "gemini_call_2", content: "r2" },
+            { type: "tool_result", tool_use_id: "gemini_call_3", content: "r3" },
+          ],
+        },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "legacy", content: "r4" }],
+        },
+      ],
+    });
+    const sent = generateContentSpy.mock.calls[0]?.[0] as {
+      contents: { parts: { functionResponse?: { name: string; response: unknown } }[] }[];
+    }; // the spy records the request object this test just built
+    const responses = sent.contents.flatMap((c) => c.parts.flatMap((p) => (p.functionResponse ? [p.functionResponse] : [])));
+    expect(responses.map((r) => r.name)).toEqual(["search", "fetch", "search", "legacy"]);
+    expect(responses.map((r) => r.response)).toEqual([
+      { content: "r1" },
+      { content: "r2" },
+      { content: "r3" },
+      { content: "r4" },
+    ]);
   });
 
   it("streams text and yields a final usage chunk", async () => {
