@@ -2,10 +2,11 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
 import { discordErrorMessage, formatNumber } from "../utils/format.js";
 
 const parameters = z.object({
-  guild_id: z.string().min(1).describe("ID of the guild (server) to inspect"),
+  guild_id: snowflakeSchema.describe("ID of the guild (server) to inspect"),
 });
 
 export function createGetGuildInfoTool(client: DiscordClient): Tool<z.infer<typeof parameters>> {
@@ -39,7 +40,7 @@ export function createGetGuildInfoTool(client: DiscordClient): Tool<z.infer<type
         return { content: lines.join("\n") };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `guild ${input.guild_id}`),
+          content: discordErrorMessage(error, `guild ${input.guild_id}`, client.secrets),
           is_error: true,
         };
       }

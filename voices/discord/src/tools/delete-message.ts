@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
 import { discordErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  channel_id: z.string().min(1).describe("ID of the channel containing the message"),
-  message_id: z.string().min(1).describe("ID of the message to delete"),
+  channel_id: snowflakeSchema.describe("ID of the channel containing the message"),
+  message_id: snowflakeSchema.describe("ID of the message to delete"),
 });
 
 export function createDeleteMessageTool(client: DiscordClient): Tool<z.infer<typeof parameters>> {
@@ -35,7 +36,7 @@ export function createDeleteMessageTool(client: DiscordClient): Tool<z.infer<typ
         return { content: `Deleted message ${input.message_id}` };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `message ${input.message_id}`),
+          content: discordErrorMessage(error, `message ${input.message_id}`, client.secrets),
           is_error: true,
         };
       }
