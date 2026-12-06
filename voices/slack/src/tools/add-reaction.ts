@@ -2,14 +2,15 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { channelIdSchema, tsSchema } from "../utils/schemas.js";
 import { slackErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  channel: z.string().min(1).describe("Channel ID containing the message"),
-  ts: z.string().min(1).describe("Timestamp ID of the message to react to"),
+  channel: channelIdSchema.describe("Channel ID containing the message"),
+  ts: tsSchema.describe("Timestamp ID of the message to react to"),
   name: z
     .string()
-    .min(1)
+    .regex(/^:?[\w+-]{1,100}:?$/, "must be an emoji name such as thumbsup")
     .describe("Emoji name without colons (e.g. 'thumbsup', 'tada', 'white_check_mark')"),
 });
 

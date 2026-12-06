@@ -598,7 +598,7 @@ describe("update_message", () => {
     env.mock.chat.update.mockRejectedValue(slackErr("cant_update_message"));
     const tool = createUpdateMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel: "C1", ts: "x", text: "y" }),
+      tool.parameters.parse({ channel: "C1", ts: "1700000000.000", text: "y" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -831,7 +831,7 @@ describe("get_message", () => {
     env.mock.conversations.history.mockResolvedValue({ ok: true, messages: [] });
     const tool = createGetMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel: "C1", ts: "X" }),
+      tool.parameters.parse({ channel: "C1", ts: "1700000000.000" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
