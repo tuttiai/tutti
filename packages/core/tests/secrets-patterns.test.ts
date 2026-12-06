@@ -19,6 +19,7 @@ const SECRETS: Record<string, string> = {
   "GitHub server-to-server token": "ghs" + "_" + "c".repeat(36),
   "GitHub refresh token": "ghr" + "_" + "D".repeat(36),
   "GitHub fine-grained token": "github" + "_pat_" + "E".repeat(22) + "_" + "F".repeat(59),
+  "OpenRouter key": "sk-" + "or-v1-" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "AWS access key id": "AK" + "IA" + "ABCDEFGHIJKLMNOP",
   "AWS temporary access key id": "AS" + "IA" + "ABCDEFGHIJKLMNOP",
 };

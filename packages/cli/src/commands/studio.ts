@@ -1,29 +1,11 @@
-import { execFile } from "node:child_process";
-
 import chalk from "chalk";
 
 import { DEFAULT_PORT } from "@tuttiai/server";
 
+import { openBrowser } from "../open-browser.js";
 import { serveCommand, type ServeOptions } from "./serve.js";
 
 const BROWSER_OPEN_DELAY_MS = 1000;
-
-/**
- * Open `url` in the user's default browser. Best-effort — no error
- * propagates back to the caller, since failure to open the browser
- * (e.g. headless CI) should not bring down the studio server.
- */
-function openBrowser(url: string): void {
-  const handler = (err: Error | null): void => {
-    if (err) return;
-  };
-  if (process.platform === "win32") {
-    execFile("cmd.exe", ["/c", "start", "", url], handler);
-    return;
-  }
-  const cmd = process.platform === "darwin" ? "open" : "xdg-open";
-  execFile(cmd, [url], handler);
-}
 
 /**
  * `tutti-ai studio` — start the Tutti server with the Studio SPA mounted

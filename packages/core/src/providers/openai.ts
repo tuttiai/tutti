@@ -6,11 +6,14 @@ import type {
   ContentBlock,
   StreamChunk,
   StopReason,
+  TokenUsage,
 } from "@tuttiai/types";
 import { SecretsManager } from "../secrets.js";
-import { logger } from "../logger.js";
-import { ProviderError, AuthenticationError } from "../errors.js";
-import { parseToolArgs } from "./tool-args.js";
+import { ProviderError } from "../errors.js";
+import { throwIfAborted } from "../run-abort.js";
+import { mapProviderError } from "./provider-errors.js";
+import { toOpenAIUsage } from "./openai-usage.js";
+import { appendToolArgs, parseToolArgs } from "./tool-args.js";
 
 export interface OpenAIProviderOptions {
   /** OpenAI API key. Defaults to OPENAI_API_KEY env var. */
@@ -21,11 +24,20 @@ export interface OpenAIProviderOptions {
 
 export class OpenAIProvider implements LLMProvider {
   private client: OpenAI;
+  private apiKey: string | undefined;
 
   constructor(options: OpenAIProviderOptions = {}) {
-    this.client = new OpenAI({
-      apiKey: options.api_key ?? SecretsManager.optional("OPENAI_API_KEY"),
-      baseURL: options.base_url,
+    this.apiKey = options.api_key ?? SecretsManager.optional("OPENAI_API_KEY");
+    this.client = new OpenAI({ apiKey: this.apiKey, baseURL: options.base_url });
+  }
+
+  private fail(error: unknown, request: ChatRequest, logMessage: string): Error {
+    return mapProviderError(error, {
+      provider: "openai",
+      display: "OpenAI",
+      logMessage,
+      signal: request.signal,
+      apiKey: this.apiKey,
     });
   }
 
@@ -117,15 +129,13 @@ export class OpenAIProvider implements LLMProvider {
         stop: request.stop_sequences,
       }, requestOptions(request));
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error({ error: msg, provider: "openai" }, "Provider request failed");
-      if (msg.includes("Incorrect API key") || msg.includes("authentication")) {
-        throw new AuthenticationError("openai");
-      }
-      throw new ProviderError(`OpenAI API error: ${msg}`, { provider: "openai" });
+      throw this.fail(error, request, "Provider request failed");
     }
 
     const choice = response.choices[0];
+    if (!choice) {
+      throw new ProviderError("OpenAI returned no choices.", { provider: "openai" });
+    }
     const content: ContentBlock[] = [];
 
     if (choice.message.content) {
@@ -163,10 +173,7 @@ export class OpenAIProvider implements LLMProvider {
       id: response.id,
       content,
       stop_reason: stopReason,
-      usage: {
-        input_tokens: response.usage?.prompt_tokens ?? 0,
-        output_tokens: response.usage?.completion_tokens ?? 0,
-      },
+      usage: toOpenAIUsage(response.usage),
     };
   }
 
@@ -227,73 +234,69 @@ export class OpenAIProvider implements LLMProvider {
         stream_options: { include_usage: true },
       }, requestOptions(request));
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error({ error: msg, provider: "openai" }, "Provider stream failed");
       // Same mapping as chat(): the runner retries only a ProviderError, so a
       // plain Error here would end the run on a 429 or 5xx at stream start.
-      if (msg.includes("Incorrect API key") || msg.includes("authentication")) {
-        throw new AuthenticationError("openai");
-      }
-      throw new ProviderError(`OpenAI API error: ${msg}`, { provider: "openai" });
+      throw this.fail(error, request, "Provider stream failed");
     }
 
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
-    let finishReason: StopReason = "end_turn";
-    let usageSent = false;
+    let finishReason: StopReason | undefined;
+    let usage: TokenUsage | undefined;
 
-    for await (const chunk of raw) {
-      const choice = chunk.choices[0];
+    try {
+      for await (const chunk of raw) {
+        throwIfAborted(request.signal);
+        // The usage block may ride on the last choice chunk or follow alone.
+        if (chunk.usage) usage = toOpenAIUsage(chunk.usage);
+        const choice = chunk.choices[0];
+        if (!choice) continue;
 
-      if (!choice) {
-        // Final usage-only chunk
-        if (chunk.usage) {
-          usageSent = true;
-          yield {
-            type: "usage",
-            usage: { input_tokens: chunk.usage.prompt_tokens, output_tokens: chunk.usage.completion_tokens },
-            stop_reason: finishReason,
-          };
+        if (choice.delta.content) {
+          yield { type: "text", text: choice.delta.content };
         }
-        continue;
-      }
 
-      if (choice.delta.content) {
-        yield { type: "text", text: choice.delta.content };
-      }
-
-      if (choice.delta.tool_calls) {
-        for (const tc of choice.delta.tool_calls) {
+        for (const tc of choice.delta.tool_calls ?? []) {
           if (tc.id) {
             toolCalls.set(tc.index, { id: tc.id, name: tc.function?.name ?? "", args: "" });
           }
           const existing = toolCalls.get(tc.index);
           if (existing && tc.function?.arguments) {
-            existing.args += tc.function.arguments;
+            existing.args = appendToolArgs(existing.args, tc.function.arguments);
           }
         }
-      }
 
-      if (choice.finish_reason) {
-        // Yield accumulated tool calls
-        for (const tc of toolCalls.values()) {
-          yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: parseToolArgs(tc.args) } };
-        }
-        switch (choice.finish_reason) {
-          case "tool_calls": finishReason = "tool_use"; break;
-          case "length": finishReason = "max_tokens"; break;
-          case "stop": finishReason = "end_turn"; break;
-          default: finishReason = "end_turn";
+        if (choice.finish_reason) {
+          for (const tc of toolCalls.values()) {
+            yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: parseToolArgs(tc.args) } };
+          }
+          toolCalls.clear();
+          finishReason = mapFinishReason(choice.finish_reason);
         }
       }
+    } catch (error) {
+      throw this.fail(error, request, "Provider stream failed");
+    }
+
+    // No finish_reason means the connection ended mid-reply. Ending the turn
+    // on it would pass a truncated answer, or a dropped tool call, off as whole.
+    if (finishReason === undefined) {
+      throw new ProviderError(
+        "OpenAI stream ended before the model reported a finish reason, so the reply may be cut off.",
+        { provider: "openai" },
+      );
     }
 
     // Some OpenAI-compatible servers ignore `include_usage` and never send a
     // usage chunk. The runner reads the stop reason from it, so without one a
     // tool call would be treated as the end of the turn and never run.
-    if (!usageSent) {
-      yield { type: "usage", usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: finishReason };
-    }
+    yield { type: "usage", usage: usage ?? toOpenAIUsage(undefined), stop_reason: finishReason };
   }
+}
+
+function mapFinishReason(reason: string): StopReason {
+  if (reason === "tool_calls") return "tool_use";
+  if (reason === "length") return "max_tokens";
+  return "end_turn";
 }
 
 /** The SDK's per-request options: the run's signal, so an abort cancels the HTTP call. */

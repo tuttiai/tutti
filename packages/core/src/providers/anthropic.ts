@@ -7,11 +7,12 @@ import type {
   StreamChunk,
 } from "@tuttiai/types";
 import { SecretsManager } from "../secrets.js";
-import { logger } from "../logger.js";
-import { ProviderError, AuthenticationError } from "../errors.js";
+import { ProviderError } from "../errors.js";
+import { throwIfAborted } from "../run-abort.js";
+import { mapProviderError } from "./provider-errors.js";
 import { buildAnthropicPrompt, toTokenUsage } from "./anthropic-request.js";
 import type { AnthropicUsage } from "./anthropic-request.js";
-import { parseToolArgs } from "./tool-args.js";
+import { appendToolArgs, parseToolArgs } from "./tool-args.js";
 
 export interface AnthropicProviderOptions {
   api_key?: string;
@@ -19,10 +20,20 @@ export interface AnthropicProviderOptions {
 
 export class AnthropicProvider implements LLMProvider {
   private client: Anthropic;
+  private apiKey: string | undefined;
 
   constructor(options: AnthropicProviderOptions = {}) {
-    this.client = new Anthropic({
-      apiKey: options.api_key ?? SecretsManager.optional("ANTHROPIC_API_KEY"),
+    this.apiKey = options.api_key ?? SecretsManager.optional("ANTHROPIC_API_KEY");
+    this.client = new Anthropic({ apiKey: this.apiKey });
+  }
+
+  private fail(error: unknown, request: ChatRequest, logMessage: string): Error {
+    return mapProviderError(error, {
+      provider: "anthropic",
+      display: "Anthropic",
+      logMessage,
+      signal: request.signal,
+      apiKey: this.apiKey,
     });
   }
 
@@ -45,12 +56,7 @@ export class AnthropicProvider implements LLMProvider {
         ...(request.stop_sequences && { stop_sequences: request.stop_sequences }),
       }, requestOptions(request));
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error({ error: msg, provider: "anthropic" }, "Provider request failed");
-      if (msg.includes("authentication") || msg.includes("apiKey") || msg.includes("authToken")) {
-        throw new AuthenticationError("anthropic");
-      }
-      throw new ProviderError(`Anthropic API error: ${msg}`, { provider: "anthropic" });
+      throw this.fail(error, request, "Provider request failed");
     }
 
     const content: ContentBlock[] = response.content.map((block) => {
@@ -96,60 +102,58 @@ export class AnthropicProvider implements LLMProvider {
         stream: true,
       }, requestOptions(request));
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error({ error: msg, provider: "anthropic" }, "Provider stream failed");
-      if (msg.includes("authentication") || msg.includes("apiKey") || msg.includes("authToken")) {
-        throw new AuthenticationError("anthropic");
-      }
-      throw new ProviderError(`Anthropic API error: ${msg}`, { provider: "anthropic" });
+      throw this.fail(error, request, "Provider stream failed");
     }
 
     // Track tool_use blocks being streamed (input arrives as partial JSON)
     const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
     let startUsage: AnthropicUsage = { input_tokens: 0, output_tokens: 0 };
     let outputTokens = 0;
-    let stopReason: string = "end_turn";
+    let stopReason: string | undefined;
 
-    for await (const event of raw) {
-      if (event.type === "message_start") {
-        startUsage = event.message.usage;
-      }
-      if (event.type === "content_block_start") {
-        if (event.content_block.type === "tool_use") {
-          toolBlocks.set(event.index, {
-            id: event.content_block.id,
-            name: event.content_block.name,
-            json: "",
-          });
+    try {
+      for await (const event of raw) {
+        throwIfAborted(request.signal);
+        const type: string = event.type;
+        if (type === "error") throw streamErrorEvent(event);
+        if (event.type === "message_start") {
+          startUsage = event.message.usage;
         }
-      }
-      if (event.type === "content_block_delta") {
-        if (event.delta.type === "text_delta") {
-          yield { type: "text", text: event.delta.text };
+        if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
+          toolBlocks.set(event.index, { id: event.content_block.id, name: event.content_block.name, json: "" });
         }
-        if (event.delta.type === "input_json_delta") {
+        if (event.type === "content_block_delta") {
+          if (event.delta.type === "text_delta") {
+            yield { type: "text", text: event.delta.text };
+          }
+          if (event.delta.type === "input_json_delta") {
+            const block = toolBlocks.get(event.index);
+            if (block) block.json = appendToolArgs(block.json, event.delta.partial_json);
+          }
+        }
+        if (event.type === "content_block_stop") {
           const block = toolBlocks.get(event.index);
-          if (block) block.json += event.delta.partial_json;
+          if (block) {
+            yield { type: "tool_use", tool: { id: block.id, name: block.name, input: parseToolArgs(block.json) } };
+            toolBlocks.delete(event.index);
+          }
+        }
+        if (event.type === "message_delta") {
+          outputTokens = event.usage.output_tokens;
+          stopReason = event.delta.stop_reason ?? stopReason;
         }
       }
-      if (event.type === "content_block_stop") {
-        const block = toolBlocks.get(event.index);
-        if (block) {
-          yield {
-            type: "tool_use",
-            tool: {
-              id: block.id,
-              name: block.name,
-              input: parseToolArgs(block.json),
-            },
-          };
-          toolBlocks.delete(event.index);
-        }
-      }
-      if (event.type === "message_delta") {
-        outputTokens = event.usage.output_tokens;
-        stopReason = event.delta.stop_reason ?? "end_turn";
-      }
+    } catch (error) {
+      throw this.fail(error, request, "Provider stream failed");
+    }
+
+    // Without a stop reason the reply was cut off mid-stream. Ending the turn
+    // on it would hand the caller a truncated answer as if it were whole.
+    if (stopReason === undefined) {
+      throw new ProviderError(
+        "Anthropic stream ended before the model reported a stop reason, so the reply may be cut off.",
+        { provider: "anthropic" },
+      );
     }
 
     yield {
@@ -158,6 +162,23 @@ export class AnthropicProvider implements LLMProvider {
       stop_reason: stopReason as StreamChunk["stop_reason"],
     };
   }
+}
+
+const STREAM_ERROR_STATUS = new Map<string, number>([
+  ["overloaded_error", 529],
+  ["rate_limit_error", 429],
+  ["authentication_error", 401],
+  ["permission_error", 403],
+  ["invalid_request_error", 400],
+]);
+
+/** An `error` event sent mid-stream, as an error with the HTTP status its type stands for. */
+function streamErrorEvent(event: object): Error {
+  const body: unknown = Reflect.get(event, "error");
+  const type: unknown = typeof body === "object" && body !== null ? Reflect.get(body, "type") : undefined;
+  const message: unknown = typeof body === "object" && body !== null ? Reflect.get(body, "message") : undefined;
+  const status = (typeof type === "string" ? STREAM_ERROR_STATUS.get(type) : undefined) ?? 500;
+  return Object.assign(new Error(typeof message === "string" ? message : "Anthropic stream error"), { status });
 }
 
 /** The SDK's per-request options: the run's signal, so an abort cancels the HTTP call. */
