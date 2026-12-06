@@ -7,7 +7,7 @@
  * configuration that accepts a provider, including `defineScore`.
  */
 
-import { PRICING } from "@tuttiai/core";
+import { PRICING, TuttiError } from "@tuttiai/core";
 import type {
   ChatRequest,
   ChatResponse,
@@ -26,6 +26,22 @@ import type {
 } from "./types.js";
 
 const TIER_ORDER: Tier[] = ["small", "medium", "large", "fallback"];
+
+/** HTTP statuses that repeating the same request cannot fix. */
+const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 422]);
+
+/**
+ * True for an authentication or bad-request failure. Sending the same
+ * request through the same provider again cannot succeed and only costs
+ * another failed call.
+ */
+function isNonRetryable(err: unknown): boolean {
+  if (err instanceof TuttiError && err.code === "AUTH_ERROR") return true;
+  const direct = (err as { status?: unknown } | null)?.status;
+  const fromContext = err instanceof TuttiError ? err.context["status"] : undefined;
+  const status = typeof direct === "number" ? direct : fromContext;
+  return typeof status === "number" && NON_RETRYABLE_STATUSES.has(status);
+}
 
 /** Per-call override that lets callers (e.g. AgentRunner) bypass classification. */
 export interface ChatOverride {
@@ -79,7 +95,8 @@ export class SmartProvider implements LLMProvider {
       return await chosen.provider.chat({ ...request, model: chosen.model });
     } catch (err) {
       const fallback = this.config.tiers.find((t) => t.tier === "fallback");
-      if (fallback && fallback !== chosen) {
+      const sameProvider = fallback?.provider === chosen.provider;
+      if (fallback && fallback !== chosen && !(sameProvider && isNonRetryable(err))) {
         const errorMsg = err instanceof Error ? err.message : String(err);
         this.config.on_fallback?.({
           from_model: chosen.model,
@@ -148,6 +165,13 @@ export class SmartProvider implements LLMProvider {
       ModelTier | undefined
     >((acc, candidate) => acc ?? this.config.tiers.find((x) => x.tier === candidate), undefined);
     if (fallback) return fallback;
+    // Nothing at or above the target: take the strongest tier below it
+    // rather than whichever tier happens to be listed first.
+    const below = TIER_ORDER.slice(0, TIER_ORDER.indexOf(target))
+      .reverse()
+      .map((candidate) => this.config.tiers.find((x) => x.tier === candidate))
+      .find((t) => t !== undefined);
+    if (below) return below;
     // Constructor guarantees at least one tier exists.
     const first = this.config.tiers[0];
     if (!first) throw new Error("SmartProvider requires at least one tier");

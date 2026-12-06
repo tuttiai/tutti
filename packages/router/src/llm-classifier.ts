@@ -4,7 +4,7 @@
  * for ambiguous prompts, but adds one extra LLM call per turn.
  */
 
-import type { ChatRequest, LLMProvider } from "@tuttiai/types";
+import type { ChatRequest, ChatResponse, LLMProvider } from "@tuttiai/types";
 import type { Classifier, ClassifierContext, Tier } from "./types.js";
 
 const SYSTEM = `You classify the difficulty of an LLM task into one of: small, medium, large.
@@ -25,17 +25,24 @@ export class LLMClassifier implements Classifier {
     private model: string,
   ) {}
 
-  /** Classify `req` by asking the configured provider for a label. Falls back to `'medium'` on any unrecognised reply. */
+  /** Classify `req` by asking the configured provider for a label. Falls back to `'medium'` on a failed call or an unrecognised reply. */
   async classify(req: ChatRequest, _ctx: ClassifierContext): Promise<Tier> {
     const lastUser = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
     const text = (typeof lastUser === "string" ? lastUser : JSON.stringify(lastUser)).slice(0, 2000);
-    const res = await this.provider.chat({
-      model: this.model,
-      messages: [{ role: "user", content: text }],
-      system: SYSTEM,
-      max_tokens: 10,
-      temperature: 0,
-    });
+    let res: ChatResponse;
+    try {
+      res = await this.provider.chat({
+        model: this.model,
+        messages: [{ role: "user", content: text }],
+        system: SYSTEM,
+        max_tokens: 10,
+        temperature: 0,
+      });
+    } catch {
+      // The classifier is an optimisation. Its own outage (rate limit,
+      // timeout) must not fail the user's request, so route to the middle tier.
+      return "medium";
+    }
     // res.content is ContentBlock[] — grab the first text block's payload.
     const firstText = res.content.find((b) => b.type === "text");
     const responseText = firstText?.type === "text" ? firstText.text : "";
