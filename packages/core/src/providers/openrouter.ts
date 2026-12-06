@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import type { APIError } from "openai";
 import type {
   LLMProvider,
   ChatRequest,
@@ -7,14 +6,15 @@ import type {
   ContentBlock,
   StreamChunk,
   StopReason,
+  TokenUsage,
 } from "@tuttiai/types";
 import { SecretsManager } from "../secrets.js";
-import { logger } from "../logger.js";
-import {
-  ProviderError,
-  AuthenticationError,
-  RateLimitError,
-} from "../errors.js";
+import { ProviderError } from "../errors.js";
+import { throwIfAborted } from "../run-abort.js";
+import { mapProviderError } from "./provider-errors.js";
+import { toOpenAIUsage } from "./openai-usage.js";
+import type { OpenAIStyleUsage } from "./openai-usage.js";
+import { appendToolArgs, parseToolArgs } from "./tool-args.js";
 
 /**
  * Configuration for {@link OpenRouterProvider}.
@@ -82,6 +82,7 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
  */
 export class OpenRouterProvider implements LLMProvider {
   private client: OpenAI;
+  private apiKey: string | undefined;
   private extras: {
     route?: "fallback";
     models?: string[];
@@ -92,9 +93,9 @@ export class OpenRouterProvider implements LLMProvider {
     if (options.http_referer) headers["HTTP-Referer"] = options.http_referer;
     if (options.x_title) headers["X-Title"] = options.x_title;
 
+    this.apiKey = options.api_key ?? SecretsManager.optional("OPENROUTER_API_KEY");
     this.client = new OpenAI({
-      apiKey:
-        options.api_key ?? SecretsManager.optional("OPENROUTER_API_KEY"),
+      apiKey: this.apiKey,
       baseURL: options.base_url ?? OPENROUTER_BASE_URL,
       ...(Object.keys(headers).length > 0 && { defaultHeaders: headers }),
     });
@@ -103,6 +104,16 @@ export class OpenRouterProvider implements LLMProvider {
       ...(options.route && { route: options.route }),
       ...(options.models && { models: options.models }),
     };
+  }
+
+  private fail(error: unknown, request: ChatRequest, logMessage: string): Error {
+    return mapProviderError(error, {
+      provider: "openrouter",
+      display: "OpenRouter",
+      logMessage,
+      signal: request.signal,
+      apiKey: this.apiKey,
+    });
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
@@ -137,16 +148,23 @@ export class OpenRouterProvider implements LLMProvider {
           usage: { include: true },
           ...this.extras,
         } as unknown as OpenAI.ChatCompletionCreateParamsNonStreaming,
+        requestOptions(request),
       );
     } catch (error) {
-      throw mapError(error, "Provider request failed");
+      throw this.fail(error, request, "Provider request failed");
     }
 
+    // OpenRouter can answer 200 with the failure in the body.
+    const inBand = inBandError(response);
+    if (inBand) throw this.fail(inBand, request, "Provider request failed");
     const choice = response.choices[0];
     if (!choice) {
       throw new ProviderError("OpenRouter returned no choices.", {
         provider: "openrouter",
       });
+    }
+    if (isErrorFinish(choice.finish_reason)) {
+      throw new ProviderError("OpenRouter ended the reply with an error.", { provider: "openrouter" });
     }
 
     const content: ContentBlock[] = [];
@@ -167,19 +185,13 @@ export class OpenRouterProvider implements LLMProvider {
     }
 
     const stop_reason = mapFinishReason(choice.finish_reason);
-    const usage = response.usage as
-      | (OpenAI.CompletionUsage & { cost?: number })
-      | undefined;
 
     return {
       id: response.id,
       content,
       stop_reason,
-      usage: {
-        input_tokens: usage?.prompt_tokens ?? 0,
-        output_tokens: usage?.completion_tokens ?? 0,
-        ...(typeof usage?.cost === "number" && { cost_usd: usage.cost }),
-      },
+      // `cost` is OpenRouter's extension on the OpenAI usage block.
+      usage: toOpenAIUsage(response.usage as OpenAIStyleUsage | undefined),
     };
   }
 
@@ -213,84 +225,86 @@ export class OpenRouterProvider implements LLMProvider {
           usage: { include: true },
           ...this.extras,
         } as unknown as OpenAI.ChatCompletionCreateParamsStreaming,
+        requestOptions(request),
       );
     } catch (error) {
-      throw mapError(error, "Provider stream failed");
+      throw this.fail(error, request, "Provider stream failed");
     }
 
-    const toolCalls = new Map<
-      number,
-      { id: string; name: string; args: string }
-    >();
-    let finishReason: StopReason = "end_turn";
-    let usageSent = false;
+    const toolCalls = new Map<number, { id: string; name: string; args: string }>();
+    let finishReason: StopReason | undefined;
+    let usage: TokenUsage | undefined;
 
-    for await (const chunk of raw) {
-      const choice = chunk.choices[0];
+    try {
+      for await (const chunk of raw) {
+        throwIfAborted(request.signal);
+        // A failure after the stream began arrives as a chunk, not an HTTP status.
+        const inBand = inBandError(chunk);
+        if (inBand) throw inBand;
+        // The usage block may ride on the last choice chunk or follow alone.
+        if (chunk.usage) usage = toOpenAIUsage(chunk.usage as OpenAIStyleUsage);
+        const choice = chunk.choices[0];
+        if (!choice) continue;
 
-      if (!choice) {
-        if (chunk.usage) {
-          usageSent = true;
-          const usage = chunk.usage as OpenAI.CompletionUsage & {
-            cost?: number;
-          };
-          yield {
-            type: "usage",
-            usage: {
-              input_tokens: usage.prompt_tokens,
-              output_tokens: usage.completion_tokens,
-              ...(typeof usage.cost === "number" && {
-                cost_usd: usage.cost,
-              }),
-            },
-            stop_reason: finishReason,
-          };
+        if (choice.delta.content) {
+          yield { type: "text", text: choice.delta.content };
         }
-        continue;
-      }
 
-      if (choice.delta.content) {
-        yield { type: "text", text: choice.delta.content };
-      }
-
-      if (choice.delta.tool_calls) {
-        for (const tc of choice.delta.tool_calls) {
+        for (const tc of choice.delta.tool_calls ?? []) {
           if (tc.id) {
-            toolCalls.set(tc.index, {
-              id: tc.id,
-              name: tc.function?.name ?? "",
-              args: "",
-            });
+            toolCalls.set(tc.index, { id: tc.id, name: tc.function?.name ?? "", args: "" });
           }
           const existing = toolCalls.get(tc.index);
           if (existing && tc.function?.arguments) {
-            existing.args += tc.function.arguments;
+            existing.args = appendToolArgs(existing.args, tc.function.arguments);
           }
         }
-      }
 
-      if (choice.finish_reason) {
-        for (const tc of toolCalls.values()) {
-          yield {
-            type: "tool_use",
-            tool: {
-              id: tc.id,
-              name: tc.name,
-              input: parseToolArgs(tc.args),
-            },
-          };
+        if (isErrorFinish(choice.finish_reason)) {
+          throw new ProviderError("OpenRouter ended the reply with an error.", { provider: "openrouter" });
         }
-        finishReason = mapFinishReason(choice.finish_reason);
+        if (choice.finish_reason) {
+          for (const tc of toolCalls.values()) {
+            yield { type: "tool_use", tool: { id: tc.id, name: tc.name, input: parseToolArgs(tc.args) } };
+          }
+          toolCalls.clear();
+          finishReason = mapFinishReason(choice.finish_reason);
+        }
       }
+    } catch (error) {
+      throw this.fail(error, request, "Provider stream failed");
+    }
+
+    // No finish_reason means the connection ended mid-reply, which must not
+    // pass for a complete answer.
+    if (finishReason === undefined) {
+      throw new ProviderError(
+        "OpenRouter stream ended before the model reported a finish reason, so the reply may be cut off.",
+        { provider: "openrouter" },
+      );
     }
 
     // Some OpenAI-compatible servers ignore `include_usage` and never send a
     // usage chunk. The runner reads the stop reason from it, so without one a
     // tool call would be treated as the end of the turn and never run.
-    if (!usageSent) {
-      yield { type: "usage", usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: finishReason };
-    }
+    yield { type: "usage", usage: usage ?? toOpenAIUsage(undefined), stop_reason: finishReason };
   }
+}
+
+/** The SDK's per-request options: the run's signal, so an abort cancels the HTTP call. */
+function requestOptions(request: ChatRequest): { signal: AbortSignal } | undefined {
+  return request.signal ? { signal: request.signal } : undefined;
+}
+
+/** The `error` OpenRouter puts in a response or chunk body, as an error carrying its HTTP-style code. */
+function inBandError(payload: unknown): Error | undefined {
+  const body: unknown = typeof payload === "object" && payload !== null ? Reflect.get(payload, "error") : undefined;
+  if (typeof body !== "object" || body === null) return undefined;
+  const code: unknown = Reflect.get(body, "code");
+  const message: unknown = Reflect.get(body, "message");
+  return Object.assign(new Error(typeof message === "string" ? message : "OpenRouter error"), {
+    ...(typeof code === "number" && { status: code }),
+  });
 }
 
 function mapMessages(
@@ -365,6 +379,11 @@ function mapTools(
   }));
 }
 
+/** OpenRouter's own `error` finish reason, which the OpenAI SDK's type does not list. */
+function isErrorFinish(reason: string | null | undefined): boolean {
+  return reason === "error";
+}
+
 function mapFinishReason(
   reason: string | null | undefined,
 ): StopReason {
@@ -377,41 +396,4 @@ function mapFinishReason(
     default:
       return "end_turn";
   }
-}
-
-function parseToolArgs(args: string): unknown {
-  if (!args) return {};
-  try {
-    return JSON.parse(args);
-  } catch {
-    return {};
-  }
-}
-
-function mapError(error: unknown, logMessage: string): Error {
-  const apiError = error as Partial<APIError> & { status?: number };
-  const status = apiError.status;
-  const msg = error instanceof Error ? error.message : String(error);
-  logger.error(
-    { error: msg, provider: "openrouter", status },
-    logMessage,
-  );
-
-  if (status === 401 || /authentication|api key/i.test(msg)) {
-    return new AuthenticationError("openrouter");
-  }
-  if (status === 429) {
-    const retryAfterRaw = (apiError.headers as Record<string, string> | undefined)?.[
-      "retry-after"
-    ];
-    const retryAfter = retryAfterRaw ? Number(retryAfterRaw) : undefined;
-    return new RateLimitError(
-      "openrouter",
-      Number.isFinite(retryAfter) ? retryAfter : undefined,
-    );
-  }
-  return new ProviderError(`OpenRouter API error: ${msg}`, {
-    provider: "openrouter",
-    status,
-  });
 }

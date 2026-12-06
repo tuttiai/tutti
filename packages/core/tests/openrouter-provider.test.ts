@@ -149,6 +149,7 @@ describe("OpenRouterProvider", () => {
       await provider.chat(baseRequest);
       expect(createSpy).toHaveBeenCalledWith(
         expect.objectContaining({ usage: { include: true } }),
+        undefined,
       );
     });
 
@@ -165,6 +166,7 @@ describe("OpenRouterProvider", () => {
           route: "fallback",
           models: ["anthropic/claude-sonnet-4", "openai/gpt-4o"],
         }),
+        undefined,
       );
     });
 
@@ -396,6 +398,7 @@ describe("OpenRouterProvider", () => {
           stream_options: { include_usage: true },
           usage: { include: true },
         }),
+        undefined,
       );
     });
 
