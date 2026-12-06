@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 
+import { ensurePendingIndex, ensureResumeColumn } from "./postgres-schema.js";
 import type { InterruptStore } from "./store.js";
 import type {
   InterruptCreateInput,
@@ -214,17 +215,13 @@ export class PostgresInterruptStore implements InterruptStore {
         "denial_reason TEXT" +
         ")",
     );
-    // Added after the first release, so an existing table gains it.
-    await this.pool.query(
-      "ALTER TABLE " + this.table + " ADD COLUMN IF NOT EXISTS resume_claimed_at TIMESTAMPTZ",
-    );
-    // Partial index on the pending set — review queues poll this
+    // Added after the first release, so an existing table gains it. Neither
+    // step touches a table that already has what it needs, so a role that does
+    // not own the table can still start.
+    await ensureResumeColumn(this.pool, this.table);
+    // Partial index on the pending set: review queues poll this
     // often, and the resolved history can grow without bound.
-    await this.pool.query(
-      "CREATE INDEX IF NOT EXISTS idx_" + this.table + "_pending " +
-        "ON " + this.table + "(session_id, requested_at) " +
-        "WHERE status = 'pending'",
-    );
+    await ensurePendingIndex(this.pool, this.table);
   }
 }
 

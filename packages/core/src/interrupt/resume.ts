@@ -22,7 +22,7 @@ import { InterruptDeniedError } from "../errors.js";
 import { FileSessionStore } from "../file-session-store.js";
 import { logger } from "../logger.js";
 import { InMemorySessionStore } from "../session-store.js";
-import { claimApproval } from "./claim.js";
+import { claimApproval, turnClaimId } from "./claim.js";
 import { queueReplay, resumeOnce } from "./live-waiters.js";
 import { isPauseCheckpoint, planResume, type ArgsParser } from "./pause.js";
 import type { InterruptStore } from "./store.js";
@@ -87,7 +87,8 @@ async function attempt(deps: ResumeDeps, record: InterruptRequest): Promise<void
   }
   const agent = await sessionAgent(deps, cp);
   if (agent === undefined) return;
-  const plan = planResume(cp, await deps.interrupts.listBySession(record.session_id), deps.parseArgs?.(agent));
+  const records = await deps.interrupts.listBySession(record.session_id);
+  const plan = planResume(cp, records, deps.parseArgs?.(agent));
   if (plan.kind === "wait") {
     logger.info(log, "Approval recorded; the run resumes once its other pending approvals are resolved");
     return;
@@ -97,8 +98,9 @@ async function attempt(deps: ResumeDeps, record: InterruptRequest): Promise<void
     return;
   }
   // Claimed only now, once there is a run to start: a resume that found nothing to do
-  // must leave the approval for a runtime that can act on it. The store makes this once-only.
-  if (!(await claimApproval(deps.interrupts, record.interrupt_id))) {
+  // must leave the approval for a runtime that can act on it. The store makes this once-only,
+  // and every runtime claims the same approval of the turn, not the one it was told about.
+  if (!(await claimApproval(deps.interrupts, turnClaimId(records, cp.saved_at, record)))) {
     logger.info(log, "Approval recorded; another runtime already acts on it, so this one does not resume the run");
     return;
   }
