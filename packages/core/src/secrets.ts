@@ -8,7 +8,8 @@ export class SecretsManager {
     /\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}/g, // Stripe secret and restricted keys
     /xox[abprs]-[a-zA-Z0-9-]{10,}/g, // Slack bot, user, app, legacy and session tokens
     /xapp-[a-zA-Z0-9-]{10,}/g, // Slack app-level tokens
-    /\b[0-9]{8,10}:[a-zA-Z0-9_-]{35}\b/g, // Telegram bot tokens
+    // Bounded by digit and token-character lookarounds, not \b: in a Bot API URL the token follows "bot", and it may end in "-".
+    /(?<![0-9])[0-9]{8,10}:[a-zA-Z0-9_-]{35}(?![a-zA-Z0-9_-])/g, // Telegram bot tokens
     /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, // AWS access key ids
     /AIza[a-zA-Z0-9-_]{35}/g, // Google API keys
     /Bearer [a-zA-Z0-9\-._~+/]{20,}=*/gi, // Bearer tokens, any case, incl. base64 characters

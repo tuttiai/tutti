@@ -6,6 +6,7 @@
 
 **Tool errors no longer carry credentials** (`github`, `slack`, `discord`, `telegram`, `email`, `stripe`, `twitter`, `whatsapp`). Each voice's error formatter put the upstream error text into the tool result unredacted, so a token or key in an SDK error message or request URL reached the model. The formatters, and the GitHub merge refusal, now pass the text through `SecretsManager.redact`. No API changes.
 
+**A Telegram bot token inside a Bot API URL is redacted** (`core`). The pattern was bounded by `\b`, so a token following `bot` in `https://api.telegram.org/bot<token>/...`, the form Telegraf puts in its request URLs, or one ending in `-`, was left in place. It now uses a digit lookbehind and a token-character lookahead.
 **A failure at OpenAI stream start is retried** (`core`). `OpenAIProvider.stream` threw a plain `Error` when the request failed, and the runner retries only `ProviderError`, so a 429 or 5xx at stream start ended the run where the same failure in `chat()` was retried. It now maps errors as `chat()` does (`ProviderError`, or `AuthenticationError` for a bad key).
 **The final-answer and structured-output retry calls count towards the run budget** (`core`). Both calls added their usage to the run's reported totals but never to the `TokenBudget`, so the cost stored for the daily and monthly caps, and the figure carried across a pause, undercounted any run that needed them. They now call `budget.add` like every other call.
 
