@@ -3,7 +3,13 @@ export class SecretsManager {
     /sk-ant-[a-zA-Z0-9-_]{20,}/g, // Anthropic keys
     /sk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}/g, // OpenAI project, service-account and admin keys
     /sk-[a-zA-Z0-9]{20,}/g, // OpenAI keys
-    /ghp_[a-zA-Z0-9]{36}/g, // GitHub tokens
+    /gh[pousr]_[a-zA-Z0-9]{36,}/g, // GitHub personal, OAuth, user, server and refresh tokens
+    /github_pat_[a-zA-Z0-9_]{22,}/g, // GitHub fine-grained personal access tokens
+    /\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}/g, // Stripe secret and restricted keys
+    /xox[abprs]-[a-zA-Z0-9-]{10,}/g, // Slack bot, user, app, legacy and session tokens
+    /xapp-[a-zA-Z0-9-]{10,}/g, // Slack app-level tokens
+    /\b[0-9]{8,10}:[a-zA-Z0-9_-]{35}\b/g, // Telegram bot tokens
+    /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, // AWS access key ids
     /AIza[a-zA-Z0-9-_]{35}/g, // Google API keys
     /Bearer [a-zA-Z0-9\-._~+/]{20,}=*/gi, // Bearer tokens, any case, incl. base64 characters
   ];
