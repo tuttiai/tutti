@@ -4,6 +4,10 @@
 
 ### Fixed
 
+**Generated deploy files treat config values as data** (`deploy`). A health check path was written unescaped into the Dockerfile's shell-form `HEALTHCHECK`, compose env values were written raw so a newline could add a key (or `$` was interpolated), and Modal env strings did not escape line breaks. The path is now limited to URL path characters (schema and builders), compose values are quoted and `$` doubled where needed, and Modal strings escape `\n` and `\r`.
+
+**WhatsApp webhook hardening** (`whatsapp`). The verify token is compared in constant time, and a malformed change in a signed payload is skipped instead of throwing and dropping the messages after it.
+
 **The server redacts keys from error responses and stream errors** (`server`). The global error handler returned an error's message, stack and context as they stood, and `POST /run/stream` wrote the raw message into its SSE `error` frame, so a provider error that echoed a key reached the client. Both now pass through `SecretsManager`. Response shapes are unchanged.
 **Failed authentication attempts are rate limited** (`server`). `@fastify/rate-limit` adds a route-level hook, which Fastify runs after the app-level auth hook, so a request rejected with 401 was never counted and the API key could be guessed without limit. The limiter is now an app-level hook ahead of auth, and a request that does not present the configured key is bucketed by client IP rather than by whatever token it sent.
 **A malformed realtime frame no longer crashes the server** (`server`). `handleInbound` read fields from the parsed JSON unchecked, so `null`, or a frame missing `data`, `content` or `interrupt_id`, threw inside the socket's message listener and took the process down. Frames are now validated with Zod and a bad one gets an `error` frame back.

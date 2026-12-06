@@ -112,11 +112,23 @@ const ScaleSchema = z
     },
   );
 
+/**
+ * Characters allowed in a health check path. The path is written into a
+ * shell-form `HEALTHCHECK`, a compose command and a TOML file, so anything
+ * beyond URL path characters (spaces, quotes, `;`, `&`, `$`, backticks,
+ * newlines) is refused rather than escaped per target.
+ */
+export const HEALTH_PATH_PATTERN = /^\/[A-Za-z0-9._~/%-]*$/;
+
 const HealthCheckSchema = z
   .object({
     path: z
       .string()
       .startsWith("/", "healthCheck.path must start with '/'")
+      .regex(
+        HEALTH_PATH_PATTERN,
+        "healthCheck.path may only contain letters, digits and . _ ~ / % -",
+      )
       .default("/health"),
     intervalSeconds: z
       .number()

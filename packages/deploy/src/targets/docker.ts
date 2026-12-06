@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { createLogger } from "@tuttiai/core";
 
-import type { DeployManifest } from "../types.js";
+import { HEALTH_PATH_PATTERN, type DeployManifest } from "../types.js";
 
 /**
  * Default container port the bundled `@tuttiai/server` binds to. Exposed and
@@ -35,6 +35,33 @@ function memoryToMaxOldSpaceMb(memory: string | undefined): number | undefined {
 }
 
 /**
+ * Return the manifest's health check path, refusing one that is not a plain
+ * URL path. Schema validation already enforces this; the check covers callers
+ * that build a manifest by hand.
+ */
+function safeHealthPath(manifest: DeployManifest): string {
+  const path = manifest.healthCheck.path;
+  if (!HEALTH_PATH_PATTERN.test(path)) {
+    throw new Error(
+      `healthCheck.path "${path}" is not a plain URL path. Use letters, digits and . _ ~ / % - only.`,
+    );
+  }
+  return path;
+}
+
+/**
+ * Render one compose `environment:` entry. A value with a character outside a
+ * conservative set is emitted as a double-quoted YAML scalar (JSON is valid
+ * YAML) so a newline cannot start a new key, and `$` is doubled so compose
+ * does not interpolate it.
+ */
+function composeEntry(key: string, value: string): string {
+  if (/^[A-Za-z0-9_./:@%+,=-]*$/.test(value)) return `      - ${key}=${value}`;
+  const escaped = value.replace(/\$/g, "$$$$");
+  return `      - ${JSON.stringify(`${key}=${escaped}`)}`;
+}
+
+/**
  * Build the Dockerfile that ships the `@tuttiai/server` runtime. Customised
  * per manifest: `EXPOSE`/health URL pin to the manifest port and path, the
  * health-check interval comes from `manifest.healthCheck.intervalSeconds`,
@@ -44,7 +71,7 @@ function memoryToMaxOldSpaceMb(memory: string | undefined): number | undefined {
 export function buildDockerfile(manifest: DeployManifest): string {
   const port = DEFAULT_PORT;
   const interval = manifest.healthCheck.intervalSeconds;
-  const path = manifest.healthCheck.path;
+  const path = safeHealthPath(manifest);
   const heapMb = memoryToMaxOldSpaceMb(manifest.scale.memory);
 
   const envLines: string[] = [];
@@ -98,7 +125,7 @@ export function buildDockerignore(): string {
 function buildComposeEnv(manifest: DeployManifest): string[] {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(manifest.env)) {
-    lines.push(`      - ${key}=${value}`);
+    lines.push(composeEntry(key, value));
   }
   for (const secret of manifest.secrets) {
     lines.push(`      - ${secret}=\${${secret}}`);
@@ -116,6 +143,7 @@ function buildComposeEnv(manifest: DeployManifest): string[] {
  */
 export function buildDockerCompose(manifest: DeployManifest): string {
   const port = DEFAULT_PORT;
+  const healthPath = safeHealthPath(manifest);
   const envLines = buildComposeEnv(manifest);
   const dependsOn: string[] = [];
   if (manifest.services.postgres) dependsOn.push("postgres");
@@ -134,7 +162,7 @@ export function buildDockerCompose(manifest: DeployManifest): string {
   }
   lines.push("    healthcheck:");
   lines.push(
-    `      test: ["CMD", "wget", "-qO-", "http://localhost:${String(port)}${manifest.healthCheck.path}"]`,
+    `      test: ["CMD", "wget", "-qO-", "http://localhost:${String(port)}${healthPath}"]`,
   );
   lines.push(`      interval: ${String(manifest.healthCheck.intervalSeconds)}s`);
   lines.push(`      timeout: ${String(HEALTHCHECK_TIMEOUT_SECONDS)}s`);
