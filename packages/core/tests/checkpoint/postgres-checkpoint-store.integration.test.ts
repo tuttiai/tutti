@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import type { ChatMessage, ToolResult } from "@tuttiai/types";
+import { logger } from "../../src/logger.js";
 import { SecretsManager } from "../../src/secrets.js";
 import { PostgresCheckpointStore } from "../../src/checkpoint/postgres.js";
 import type { Checkpoint } from "../../src/checkpoint/types.js";
@@ -134,6 +135,32 @@ suite("PostgresCheckpointStore (integration)", () => {
 
     expect(await store.list(id2)).toEqual([]);
     expect(await store.loadLatest(id2)).toBeNull();
+  });
+
+  it("keeps the highest turn as latest when an older turn is saved afterwards", async () => {
+    const id = sessionId + "-order";
+    await store.save(mkCheckpoint(id, 5));
+    await store.save(mkCheckpoint(id, 3));
+    expect((await store.loadLatest(id))?.turn).toBe(5);
+    await store.delete(id);
+  });
+
+  it("rejects, rolls back and logs a save the database refuses", async () => {
+    const id = sessionId + "-bad";
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    // Postgres refuses U+0000 in JSONB, so this write fails inside the transaction.
+    const bad = mkCheckpoint(id, 1, { messages: [msg("user", "a\u0000b")] });
+
+    await expect(store.save(bad)).rejects.toThrow();
+
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]?.[0]).toMatchObject({ session: id, turn: 1 });
+    error.mockRestore();
+    expect(await store.list(id)).toEqual([]);
+    // The pool is still usable after the failure.
+    await store.save(mkCheckpoint(id, 2));
+    expect((await store.loadLatest(id))?.turn).toBe(2);
+    await store.delete(id);
   });
 
   it("returns null for missing turns and sessions", async () => {

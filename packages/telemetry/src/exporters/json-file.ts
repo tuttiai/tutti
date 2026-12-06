@@ -1,5 +1,6 @@
 import { createWriteStream, type WriteStream } from "node:fs";
 
+import { sanitiseSpan } from "../redact.js";
 import type { TuttiSpan } from "../types.js";
 import type { SpanExporter } from "./types.js";
 
@@ -12,10 +13,19 @@ export interface JsonFileExporterOptions {
   path: string;
   /** Optional sink for write errors. The exporter never throws. */
   onError?: (err: unknown) => void;
+  /**
+   * Bytes allowed to wait in the write buffer while the disk is slow. Past
+   * this, new spans are dropped and reported once, instead of growing memory
+   * without limit. Defaults to 16 MiB.
+   */
+  maxPendingBytes?: number;
 }
 
+const DEFAULT_MAX_PENDING_BYTES = 16 * 1024 * 1024;
+
 /** JSON-serialisable view of a {@link TuttiSpan} (Date → ISO string). */
-function spanToJson(span: TuttiSpan): Record<string, unknown> {
+function spanToJson(raw: TuttiSpan): Record<string, unknown> {
+  const span = sanitiseSpan(raw);
   return {
     span_id: span.span_id,
     trace_id: span.trace_id,
@@ -47,6 +57,7 @@ function spanToJson(span: TuttiSpan): Record<string, unknown> {
 export class JsonFileExporter implements SpanExporter {
   private stream: WriteStream | undefined;
   private shuttingDown = false;
+  private dropping = false;
 
   constructor(private readonly opts: JsonFileExporterOptions) {}
 
@@ -55,9 +66,14 @@ export class JsonFileExporter implements SpanExporter {
     if (span.status === "running") return;
     try {
       const stream = this.openStream();
+      if (stream.writableLength > (this.opts.maxPendingBytes ?? DEFAULT_MAX_PENDING_BYTES)) {
+        this.dropSpan();
+        return;
+      }
+      this.dropping = false;
       stream.write(JSON.stringify(spanToJson(span)) + "\n");
     } catch (err) {
-      this.opts.onError?.(err);
+      this.report(err);
     }
   }
 
@@ -89,8 +105,24 @@ export class JsonFileExporter implements SpanExporter {
     if (this.stream) return this.stream;
     this.stream = createWriteStream(this.opts.path, { flags: "a" });
     this.stream.on("error", (err) => {
-      this.opts.onError?.(err);
+      this.report(err);
     });
     return this.stream;
+  }
+
+  /** Report the first drop of a burst only, so a stuck disk does not flood the sink. */
+  private dropSpan(): void {
+    if (this.dropping) return;
+    this.dropping = true;
+    this.report(new Error("JsonFileExporter write buffer full: dropping spans until it drains"));
+  }
+
+  /** Call the owner's sink without letting it throw: a throw from a stream error handler is an uncaught exception. */
+  private report(err: unknown): void {
+    try {
+      this.opts.onError?.(err);
+    } catch {
+      // A broken logger must not become an agent failure or a process crash.
+    }
   }
 }

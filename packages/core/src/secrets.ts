@@ -13,6 +13,16 @@ export class SecretsManager {
     /(?<![0-9])[0-9]{8,10}:[a-zA-Z0-9_-]{35}(?![a-zA-Z0-9_-])/g, // Telegram bot tokens
     /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, // AWS access key ids
     /AIza[a-zA-Z0-9-_]{35}/g, // Google API keys
+    /\beyJ[a-zA-Z0-9_-]{8,}\.eyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]*/g, // JSON Web Tokens, signed or unsigned
+    // The body is base64 (or its JSON-escaped newlines), which never holds a dash, so the scan stops at the next header and stays linear.
+    /-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----[a-zA-Z0-9+/=\s\\]{0,16384}-----END [A-Z ]{0,20}PRIVATE KEY-----/g, // PEM private keys
+    /glpat-[a-zA-Z0-9_-]{20,}/g, // GitLab personal access tokens
+    /\bnpm_[a-zA-Z0-9]{36}\b/g, // npm access tokens
+    /\bSG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}\b/g, // SendGrid API keys
+    /\bwhsec_[a-zA-Z0-9]{24,}/g, // Stripe webhook signing secrets
+    /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g, // Shopify access tokens
+    /https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]+\/[A-Z0-9]+\/[a-zA-Z0-9]+/g, // Slack incoming webhook URLs
+    /(?<=:\/\/[^\s:@/]{1,128}:)[^\s@/]{1,256}(?=@)/g, // Password in URL credentials, scheme and user kept
     /Bearer [a-zA-Z0-9\-._~+/]{20,}=*/gi, // Bearer tokens, any case, incl. base64 characters
   ];
 
