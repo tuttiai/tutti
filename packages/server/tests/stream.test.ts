@@ -54,6 +54,27 @@ describe("POST /run/stream", () => {
     expect(names).toContain("turn_end");
   });
 
+  it("carries the run's cumulative usage on turn_end", async () => {
+    ({ app } = await buildTestServer([textResponse("OK")]));
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/run/stream",
+      headers: { authorization: `Bearer ${API_KEY}` },
+      payload: { input: "hello" },
+    });
+
+    const events = parseSSE(res.payload);
+    const turnEnd = events.find((e) => e.event === "turn_end");
+    const complete = events.find((e) => e.event === "run_complete");
+
+    expect(turnEnd?.usage).toEqual({ input_tokens: 100, output_tokens: 50 });
+    // Same shape and figures as run_complete, so one reader serves both.
+    expect(turnEnd?.usage).toEqual(complete?.usage);
+    expect(turnEnd?.turn).toBe(1);
+    expect(typeof turnEnd?.session_id).toBe("string");
+  });
+
   it("returns 400 when input is missing", async () => {
     ({ app } = await buildTestServer([textResponse("unused")]));
 

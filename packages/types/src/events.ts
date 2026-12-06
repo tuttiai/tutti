@@ -1,6 +1,6 @@
 /** Event types for the observability EventBus. */
 
-import type { ChatRequest, ChatResponse } from "./llm.js";
+import type { ChatRequest, ChatResponse, TokenUsage } from "./llm.js";
 import type { ToolResult } from "./voice.js";
 
 export type TuttiEvent =
@@ -12,7 +12,13 @@ export type TuttiEvent =
   | { type: "tool:end"; agent_name: string; tool_name: string; result: ToolResult }
   | { type: "tool:error"; agent_name: string; tool_name: string; error: Error }
   | { type: "turn:start"; agent_name: string; session_id: string; turn: number }
-  | { type: "turn:end"; agent_name: string; session_id: string; turn: number }
+  /**
+   * A turn finished. `usage` is the run's cumulative token usage up to and
+   * including this turn, in the same shape `AgentResult.usage` ends with, so
+   * a consumer that loses the stream before the run completes still knows
+   * what the run consumed. Absent on emitters that predate the field.
+   */
+  | { type: "turn:end"; agent_name: string; session_id: string; turn: number; usage?: TokenUsage }
   | { type: "delegate:start"; from: string; to: string; task: string }
   | { type: "delegate:end"; from: string; to: string; output: string }
   /**

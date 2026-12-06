@@ -1102,6 +1102,8 @@ export class AgentRunner {
           agent_name: agent.name,
           session_id: session.id,
           turn: turns,
+          // A copy: totalUsage keeps being mutated by later turns.
+          usage: { ...totalUsage },
         });
 
         // If the model is done talking, exit the loop

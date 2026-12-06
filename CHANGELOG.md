@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+**Cumulative usage on `turn:end` and the `turn_end` stream frame** (`types`, `core`, `server`). The `turn:end` event gains an optional `usage` (`TokenUsage`) holding the run's cumulative token usage up to and including that turn, and `POST /run/stream` sends it as `usage` on each `turn_end` frame, in the same shape and key names as `run_complete`. Before this, a stream cut off before `run_complete` (a client disconnect, an abort, a crash) reported nothing about what the run had consumed, so a consumer that bills per run under-counted. Additive only: no field renamed or removed, and a consumer that ignores `usage` sees no change. Read by tutti-app#385.
+
 ### Fixed
 
 **MCP voice hardening and tool-name collisions** (`voice/mcp`, `core`). Two voices on one agent that expose the same tool name (two MCP servers, or an MCP server and another voice) have always sent every call to whichever voice comes first, with no sign to the model or the owner. That routing is unchanged, but the runtime now logs one warning per colliding name after voice setup, naming the tool and both voices and saying that calls go to the first. An MCP server that lists one tool name twice gets the same treatment: a warning, and the first definition is kept. The text of an MCP tool result, on the plain path and the task path, is now capped at 100,000 characters as it is collected, with a truncation marker, so a hostile or broken server cannot make the voice build an unbounded string. Setup errors, thrown call errors, task failures and server error results are redacted through `SecretsManager` and every `env` value the voice passed to the server is removed, and a setup error is rethrown without its original `cause`. `@tuttiai/core` is now a peer dependency of the voice, as in the other voices that use `SecretsManager`.
