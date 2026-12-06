@@ -34,7 +34,7 @@ import { scopeFor, toolCallScope } from "./delegation/tool-call-scope.js";
 import { toolInputSchema } from "./tool-schema.js";
 import { callContext } from "./tool-call-context.js";
 import { PromptGuard } from "./prompt-guard.js";
-import { assertNoToolCollisions } from "./tool-collisions.js";
+import { warnOnToolCollisions } from "./tool-collisions.js";
 import type { TokenBudget } from "./token-budget.js";
 import type { SemanticMemoryStore } from "./memory/semantic.js";
 import type { AgentRunOptions, UserMemoryStore } from "./memory/user/types.js";
@@ -641,7 +641,7 @@ export class AgentRunner {
           await voice.setup(voiceCtx);
         }
       }
-      assertNoToolCollisions(agent.name, agent.voices);
+      warnOnToolCollisions(agent.name, agent.voices);
 
       // Per-run identifier shared between the SkillExecutor's
       // `skill:invoked` emissions and the TrajectoryObserver at run

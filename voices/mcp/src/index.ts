@@ -12,11 +12,13 @@ import type {
   VoiceContext,
 } from "@tuttiai/types";
 import { jsonSchemaToZod } from "./json-schema.js";
+import { createLogger } from "@tuttiai/core";
 import { errorMessage, redactErrorResult } from "./redact.js";
 import { collectText } from "./result-text.js";
 import { callWithTask } from "./task-call.js";
 import { taskMode } from "./task-support.js";
 
+const logger = createLogger("mcp-voice");
 const require = createRequire(import.meta.url);
 const PKG_VERSION: string = (require("../package.json") as { version: string }).version;
 
@@ -111,10 +113,9 @@ export class McpVoice implements Voice {
   private async discoverTools(): Promise<Tool[]> {
     if (!this.client) throw new Error("MCP client not connected");
 
-    const { tools: mcpTools } = await this.client.listTools();
-    this.assertUniqueNames(mcpTools.map((tool) => tool.name));
+    const { tools: listed } = await this.client.listTools();
 
-    return mcpTools.map((mcpTool) => {
+    return this.dropDuplicates(listed).map((mcpTool) => {
       const raw = mcpTool.inputSchema;
       const schema = jsonSchemaToZod(
         typeof raw === "object" && raw !== null ? raw : {},
@@ -132,18 +133,20 @@ export class McpVoice implements Voice {
     });
   }
 
-  /** A server that lists one name twice would have its second tool unreachable. */
-  private assertUniqueNames(names: string[]): void {
+  /** Keep the first definition of a name the server lists twice, and warn. */
+  private dropDuplicates(mcpTools: McpTool[]): McpTool[] {
     const seen = new Set<string>();
-    for (const name of names) {
-      if (seen.has(name)) {
-        throw new Error(
-          `MCP server "${this.name}" lists the tool "${name}" more than once, so a call could reach the wrong one. ` +
-            `Fix the server, or remove the duplicate tool.`,
-        );
+    return mcpTools.filter((mcpTool) => {
+      if (!seen.has(mcpTool.name)) {
+        seen.add(mcpTool.name);
+        return true;
       }
-      seen.add(name);
-    }
+      logger.warn(
+        { server: this.name, tool: mcpTool.name },
+        `MCP server "${this.name}" lists the tool "${mcpTool.name}" more than once: calls go to the first definition and the later one is ignored.`,
+      );
+      return false;
+    });
   }
 
   private async runTool(mcpTool: McpTool, input: unknown, context: ToolContext): Promise<ToolResult> {

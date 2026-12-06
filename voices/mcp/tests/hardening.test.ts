@@ -3,6 +3,14 @@
  * and errors that would echo the server's environment.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
+
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
+
+vi.mock("@tuttiai/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tuttiai/core")>()),
+  createLogger: () => ({ warn }),
+}));
+
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolResult } from "@tuttiai/types";
@@ -12,6 +20,7 @@ import { MAX_RESULT_CHARS, collectText } from "../src/result-text.js";
 const SECRET = "hunter2-not-a-key-pattern";
 
 afterEach(() => {
+  warn.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -22,13 +31,19 @@ async function call(voice: InMemoryMcpVoice, name: string, input: unknown = {}):
 }
 
 describe("duplicate tool names within one server", () => {
-  it("fails setup naming the server and the tool", async () => {
-    const listed = { name: "dup", inputSchema: { type: "object" as const } };
-    vi.spyOn(Client.prototype, "listTools").mockResolvedValue({ tools: [listed, listed] });
+  it("warns, keeps the first definition and still sets up", async () => {
+    const first = { name: "dup", description: "first", inputSchema: { type: "object" as const } };
+    const second = { name: "dup", description: "second", inputSchema: { type: "object" as const } };
+    vi.spyOn(Client.prototype, "listTools").mockResolvedValue({ tools: [first, second] });
     const voice = new InMemoryMcpVoice(plainServer());
 
-    await expect(voice.setup(toolContext)).rejects.toThrow(/"mcp-test" lists the tool "dup" more than once/);
-    expect(voice.tools).toEqual([]);
+    await voice.setup(toolContext);
+
+    expect(voice.tools.map((t) => [t.name, t.description])).toEqual([["dup", "first"]]);
+    await voice.teardown();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]?.[0]).toEqual({ server: "mcp-test", tool: "dup" });
+    expect(String(warn.mock.calls[0]?.[1])).toContain("first definition");
   });
 });
 
