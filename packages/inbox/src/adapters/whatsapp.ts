@@ -123,6 +123,7 @@ function whatsappMessageToInboxMessage(msg: WhatsAppMessage): InboxMessage {
     // and the user. The user's E.164 number doubles as the conversation
     // identifier.
     platform_chat_id: msg.from,
+    ...(msg.messageId ? { platform_message_id: msg.messageId } : {}),
     text: msg.text,
     timestamp: msg.timestamp,
     raw: msg,

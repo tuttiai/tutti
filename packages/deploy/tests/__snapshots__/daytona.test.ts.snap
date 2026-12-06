@@ -19,6 +19,11 @@ exports[`generateDaytonaBundle > matches the snapshot for a representative manif
 .daytona/state/
 .daytona/logs/
 .daytona/cache/
+
+# Local env files hold real values; never track them.
+.env
+.env.*
+!.env.example
 ",
   "script": "#!/usr/bin/env bash
 set -euo pipefail

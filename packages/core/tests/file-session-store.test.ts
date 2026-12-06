@@ -7,10 +7,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, uti
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@tuttiai/types";
 
 import { FileSessionStore } from "../src/file-session-store.js";
+import { logger } from "../src/logger.js";
 
 const HISTORY: ChatMessage[] = [
   { role: "user", content: "Hi" },
@@ -76,6 +77,25 @@ describe("FileSessionStore", () => {
       } finally {
         chmodSync(dir, 0o700);
       }
+    });
+
+    it("logs a failed write with a key in the error redacted", () => {
+      const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
+      const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+      const keyed = join(root, key);
+      const store = new FileSessionStore(keyed);
+      // A directory where the session file should go makes the write fail, and the
+      // error message names the path.
+      mkdirSync(join(keyed, "kept_1.json"));
+      const now = new Date();
+
+      store.save({ id: "kept_1", agent_name: "a", messages: HISTORY, created_at: now, updated_at: now });
+
+      expect(error).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(error.mock.calls[0]?.[0]);
+      expect(logged).toContain("[REDACTED]");
+      expect(logged).not.toContain(key);
+      error.mockRestore();
     });
 
     it("throws when updating a session it does not hold", () => {

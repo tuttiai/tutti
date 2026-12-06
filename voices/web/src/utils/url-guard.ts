@@ -16,14 +16,14 @@ const BLOCKED_HOSTS = new Set([
 
 /**
  * IPv4 loopback, unspecified, private, link-local and carrier-grade NAT ranges:
- * 127/8, 0/8, 10/8, 172.16/12, 192.168/16, 169.254/16 and 100.64/10.
+ * 127/8, 0/8, 10/8, 172.16/12, 192.168/16, 169.254/16 and 100.64/10, plus 192.0.0/24, 198.18/15 and 224/4 upwards.
  * `URL` has already rewritten decimal, octal and hex forms to dotted quads.
  */
 const PRIVATE_IPV4_RE =
-  /^(?:127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+  /^(?:127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|192\.0\.0\.|198\.1[89]\.|(?:22[4-9]|2[3-5]\d)\.)/;
 
 /** IPv6 unique-local (fc00::/7), link-local (fe80::/10) and IPv4-mapped addresses, bracketed as `URL` gives them. */
-const PRIVATE_IPV6_RE = /^\[(?:f[cd][0-9a-f]{0,2}:|fe[89ab][0-9a-f]?:|::ffff:)/;
+const PRIVATE_IPV6_RE = /^\[(?:f[cd][0-9a-f]{0,2}:|fe[89ab][0-9a-f]?:|ff[0-9a-f]{2}:|100::|::ffff:)/;
 
 /**
  * Expand a bracketed IPv6 host, as `URL` serialises it, into its eight 16-bit

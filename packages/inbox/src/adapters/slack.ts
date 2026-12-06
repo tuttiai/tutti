@@ -121,6 +121,8 @@ function slackEventToInboxMessage(event: SlackEventLike): InboxMessage | null {
     platform: "slack",
     platform_user_id: event.user,
     platform_chat_id: event.channel,
+    // ts is unique per channel and is what Slack retries carry unchanged.
+    ...(event.ts ? { platform_message_id: event.ts } : {}),
     text,
     timestamp,
     raw: event,

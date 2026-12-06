@@ -8,6 +8,7 @@
 
 import {
   InterruptDeniedError,
+  PromptGuard,
   SecretsManager,
   needsApproval,
   type EventBus,
@@ -75,7 +76,7 @@ export async function runCall(
       tool_name: tool.name,
       result,
     });
-    sendResult(ctx.client, call.call_id, result.content);
+    sendResult(ctx.client, call.call_id, guardResult(tool.name, result.content, ctx));
   } catch (err) {
     const message = SecretsManager.redact(err instanceof Error ? err.message : String(err));
     ctx.events.emit({
@@ -84,8 +85,26 @@ export async function runCall(
       tool_name: tool.name,
       error: err instanceof Error ? err : new Error(message),
     });
-    sendResult(ctx.client, call.call_id, message);
+    sendResult(ctx.client, call.call_id, guardResult(tool.name, message, ctx));
   }
+}
+
+/**
+ * Scan a tool result for injection patterns and wrap it, exactly as the
+ * core agent loop does, so the model reads it as data and not as
+ * instructions. Detections are surfaced on the event bus.
+ */
+function guardResult(tool_name: string, content: string, ctx: ToolCallContext): string {
+  const scan = PromptGuard.scan(content);
+  if (!scan.safe) {
+    ctx.events.emit({
+      type: "security:injection_detected",
+      agent_name: ctx.agent_name,
+      tool_name,
+      patterns: scan.found,
+    });
+  }
+  return PromptGuard.wrap(tool_name, content);
 }
 
 async function executeTool(

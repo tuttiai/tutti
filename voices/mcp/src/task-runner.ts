@@ -1,8 +1,9 @@
 import type { Client } from "@modelcontextprotocol/sdk/client";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { CallToolResult, Task, TextContent } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Task } from "@modelcontextprotocol/sdk/types.js";
 import type { ResponseMessage } from "@modelcontextprotocol/sdk/experimental/tasks";
 import type { ToolResult } from "@tuttiai/types";
+import { collectText } from "./result-text.js";
 
 /** How long the voice waits for the server to confirm a cancel, in ms. */
 export const CANCEL_TIMEOUT_MS = 5000;
@@ -116,13 +117,9 @@ function report(state: RunState, update: TaskProgress): void {
   state.onProgress({ task_id: state.taskId, ...update });
 }
 
-/** The same mapping as the plain path: text blocks joined, `isError` kept. */
+/** The same mapping as the plain path: text blocks joined and capped, `isError` kept. */
 function mapResult(result: CallToolResult): ToolResult {
-  const text = result.content
-    .filter((block): block is TextContent => block.type === "text")
-    .map((block) => block.text)
-    .join("\n");
-  return { content: text || "(no output)", is_error: result.isError === true };
+  return { content: collectText(result.content) || "(no output)", is_error: result.isError === true };
 }
 
 function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T | typeof ABORTED> {

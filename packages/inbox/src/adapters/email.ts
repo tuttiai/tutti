@@ -197,6 +197,7 @@ export class EmailInboxAdapter implements InboxAdapter {
       platform: "email",
       platform_user_id: msg.from.address,
       platform_chat_id: msg.messageId,
+      ...(msg.messageId ? { platform_message_id: msg.messageId } : {}),
       text,
       timestamp: msg.date ? msg.date.getTime() : Date.now(),
       raw: msg,
