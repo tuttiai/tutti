@@ -1,4 +1,6 @@
 import { SecretsManager } from "@tuttiai/core";
+import { THREE_DECIMAL } from "./schemas.js";
+
 /** Format a number with commas (e.g. 12345 → "12,345"). */
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
@@ -30,7 +32,7 @@ export function formatAmount(amount: number, currency: string): string {
   if (ZERO_DECIMAL.has(upper)) {
     return `${formatNumber(amount)} ${upper}`;
   }
-  const major = amount / 100;
+  const major = amount / (THREE_DECIMAL.has(upper) ? 1000 : 100);
   // Use Intl when we can — it picks the right decimal places per currency
   // and avoids floating-point drift for most amounts. Falls back to a
   // fixed 2-decimal string if the runtime rejects the currency code.
@@ -40,7 +42,7 @@ export function formatAmount(amount: number, currency: string): string {
       currency: upper,
     }).format(major);
   } catch {
-    return `${major.toFixed(2)} ${upper}`;
+    return `${major.toFixed(THREE_DECIMAL.has(upper) ? 3 : 2)} ${upper}`;
   }
 }
 
@@ -95,7 +97,7 @@ function describeStripeErrorMessage(error: unknown, context?: string): string {
       return `${statusPrefix}Stripe rate limit exceeded${where}${requestId}.\nSlow down and retry; live keys allow ~100 read / 100 write per second by default.`;
     }
     if (e.type === "StripeIdempotencyError") {
-      return `${statusPrefix}Stripe idempotency error${where}${requestId}.\n${error.message}`;
+      return `${statusPrefix}Stripe idempotency error${where}${requestId}.\n${error.message}\nThe same idempotency_key was already used with different arguments. Retry with a new idempotency_key, or repeat the original call unchanged.`;
     }
     if (e.type === "StripeInvalidRequestError") {
       const param = e.param ? ` (param: ${e.param})` : "";

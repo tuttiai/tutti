@@ -2,14 +2,17 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
+import { metadataSchema } from "../utils/schemas.js";
 import { modeBadge, stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
   email: z.string().email().optional().describe("Customer email address"),
   name: z.string().min(1).max(256).optional().describe("Customer's full name"),
   description: z.string().max(350).optional().describe("Internal description"),
-  phone: z.string().optional().describe("E.164 phone number"),
-  metadata: z.record(z.string(), z.string()).optional().describe("Up to 50 string key/value pairs"),
+  phone: z.string().max(20).optional().describe("E.164 phone number"),
+  metadata: metadataSchema.optional().describe("Up to 50 string key/value pairs (keys to 40 characters, values to 500)"),
+  idempotency_key: idempotencyKeySchema,
 });
 
 export function createCreateCustomerTool(client: StripeClient): Tool<z.infer<typeof parameters>> {
@@ -37,9 +40,9 @@ export function createCreateCustomerTool(client: StripeClient): Tool<z.infer<typ
         if (input.description) params.description = input.description;
         if (input.phone) params.phone = input.phone;
         if (input.metadata) params.metadata = input.metadata;
-        const cust = await c.customers.create(params);
+        const cust = await c.customers.create(params, idempotencyOptions("create_customer", params, input.idempotency_key));
         return {
-          content: `Created customer ${cust.id}${modeBadge(cust.livemode)}${cust.email ? ` (${cust.email})` : ""}`,
+          content: withReplayNotice(`Created customer ${cust.id}${modeBadge(cust.livemode)}${cust.email ? ` (${cust.email})` : ""}`, cust),
         };
       } catch (error) {
         return { content: stripeErrorMessage(error, "create_customer"), is_error: true };

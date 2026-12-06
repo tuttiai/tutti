@@ -570,7 +570,7 @@ describe("create_customer", () => {
       name: "New",
       description: "test",
       metadata: { source: "agent" },
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
 
   it("returns is_error on rate limit", async () => {
@@ -613,7 +613,7 @@ describe("list_products + create_product", () => {
       name: "X",
       active: true,
       description: "y",
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
     expect(result.content).toContain("Created product prod_new");
   });
 });
@@ -656,7 +656,7 @@ describe("list_prices + create_price", () => {
       currency: "usd",
       unit_amount: 1500,
       recurring: { interval: "month", interval_count: 1 },
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
     expect(result.content).toContain("$15.00");
   });
 });
@@ -727,7 +727,7 @@ describe("payment_intents tools", () => {
     );
     expect(env.mock.paymentIntents.cancel).toHaveBeenCalledWith("pi_x", {
       cancellation_reason: "fraudulent",
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
     expect(result.content).toContain("Cancelled payment intent pi_x");
     expect(result.content).toContain("status=canceled");
   });
@@ -818,7 +818,7 @@ describe("refunds tools", () => {
     expect(env.mock.refunds.create).toHaveBeenCalledWith({
       charge: "ch_1",
       reason: "duplicate",
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
     expect(result.content).toContain("Refunded $9.99");
   });
 
@@ -868,7 +868,7 @@ describe("subscriptions tools", () => {
     expect(env.mock.subscriptions.cancel).toHaveBeenCalledWith("sub_1", {
       invoice_now: true,
       prorate: true,
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
     expect(result.content).toContain("status=canceled");
   });
 });
@@ -1341,7 +1341,7 @@ describe("optional param forwarding", () => {
     expect(env.mock.paymentLinks.create).toHaveBeenCalledWith({
       line_items: [{ price: "price_1", quantity: 1 }],
       metadata: { source: "agent" },
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
 
   it("create_refund forwards payment_intent + amount", async () => {
@@ -1354,7 +1354,7 @@ describe("optional param forwarding", () => {
     expect(env.mock.refunds.create).toHaveBeenCalledWith({
       payment_intent: "pi_1",
       amount: 500,
-    });
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
 });
 
