@@ -139,6 +139,13 @@ interface SmartProviderSurface {
    * runner degrades gracefully when it returns `undefined`.
    */
   getLastDecision?: () => { model: string } | undefined;
+  /**
+   * The decision made for one call, keyed by the request object passed to it.
+   * Unlike {@link getLastDecision} it cannot be overwritten by a concurrent
+   * call, so the runner prefers it. Optional: older routers omit it, and the
+   * runner then falls back to `getLastDecision`.
+   */
+  getDecisionFor?: (request: ChatRequest) => { model: string } | undefined;
 }
 
 const DEFAULT_MAX_TURNS = 10;
@@ -309,6 +316,16 @@ export class AgentRunner {
       return sp.chat(request, { force_tier: "small", force_reason: "budget-forced" });
     }
     return this.provider.chat(request);
+  }
+
+  /**
+   * The model the router chose for one call. Asks for that call's own decision
+   * first, because with concurrent runs "the last decision" may be another
+   * run's, and falls back to the last decision for routers without it.
+   */
+  private resolvedAutoModel(call: ChatRequest): string | undefined {
+    const sp = this.asSmartProvider();
+    return (sp?.getDecisionFor?.(call) ?? sp?.getLastDecision?.())?.model;
   }
 
   /**
@@ -935,10 +952,11 @@ export class AgentRunner {
           });
         }
 
+        // One request object per LLM call: the router keys its decision on it.
+        const call = withSignal(request, signal);
         const response = replay ?? await Tracing.llmCall(
           agent.model ?? "unknown",
           async () => {
-            const call = withSignal(request, signal);
             const r = await abortable(signal, () => withRetry(() =>
               agent.streaming
                 ? this.streamToResponse(routerScope, call, session.id)
@@ -950,8 +968,7 @@ export class AgentRunner {
             // `model: 'auto'` (no PRICING entry → cost_usd missing),
             // which would silently break run-cost-store accounting.
             if (agent.model === "auto") {
-              const sp = this.asSmartProvider();
-              const resolved = sp?.getLastDecision?.()?.model;
+              const resolved = this.resolvedAutoModel(call);
               if (resolved) {
                 const cost = estimateCost(
                   resolved,
@@ -996,7 +1013,7 @@ export class AgentRunner {
         // llmCall callback above.
         const resolvedModel =
           agent.model === "auto"
-            ? this.asSmartProvider()?.getLastDecision?.()?.model
+            ? this.resolvedAutoModel(call)
             : undefined;
 
         // Check budget. Token limits keep their soft-break semantics
