@@ -110,6 +110,7 @@ describe("TelegramInboxAdapter", () => {
         platform: "telegram",
         platform_user_id: "7",
         platform_chat_id: "42",
+        platform_message_id: "1",
         text: "hello",
         timestamp: 1700000000_000,
         raw: expect.any(Object) as unknown,
