@@ -4,6 +4,10 @@
 
 ### Fixed
 
+**The server redacts keys from error responses and stream errors** (`server`). The global error handler returned an error's message, stack and context as they stood, and `POST /run/stream` wrote the raw message into its SSE `error` frame, so a provider error that echoed a key reached the client. Both now pass through `SecretsManager`. Response shapes are unchanged.
+**Failed authentication attempts are rate limited** (`server`). `@fastify/rate-limit` adds a route-level hook, which Fastify runs after the app-level auth hook, so a request rejected with 401 was never counted and the API key could be guessed without limit. The limiter is now an app-level hook ahead of auth, and a request that does not present the configured key is bucketed by client IP rather than by whatever token it sent.
+**A malformed realtime frame no longer crashes the server** (`server`). `handleInbound` read fields from the parsed JSON unchecked, so `null`, or a frame missing `data`, `content` or `interrupt_id`, threw inside the socket's message listener and took the process down. Frames are now validated with Zod and a bad one gets an `error` frame back.
+
 **Tool errors no longer carry credentials** (`github`, `slack`, `discord`, `telegram`, `email`, `stripe`, `twitter`, `whatsapp`). Each voice's error formatter put the upstream error text into the tool result unredacted, so a token or key in an SDK error message or request URL reached the model. The formatters, and the GitHub merge refusal, now pass the text through `SecretsManager.redact`. No API changes.
 
 **A Telegram bot token inside a Bot API URL is redacted** (`core`). The pattern was bounded by `\b`, so a token following `bot` in `https://api.telegram.org/bot<token>/...`, the form Telegraf puts in its request URLs, or one ending in `-`, was left in place. It now uses a digit lookbehind and a token-character lookahead.

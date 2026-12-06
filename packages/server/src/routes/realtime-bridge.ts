@@ -9,21 +9,30 @@
  * redacted before they reach the wire.
  */
 
+import { z } from "zod";
+
 import { SecretsManager } from "@tuttiai/core";
 import type { RealtimeSession } from "@tuttiai/realtime";
 import type { WebSocket } from "ws";
 
+/**
+ * Inbound frames the browser sends. A frame is client input, so it is
+ * checked against this schema before any field is read.
+ */
+const InboundFrameSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("audio"), data: z.string() }),
+  z.object({ type: z.literal("audio_commit") }),
+  z.object({ type: z.literal("text"), content: z.string() }),
+  z.object({
+    type: z.literal("interrupt:resolve"),
+    interrupt_id: z.string(),
+    status: z.enum(["approved", "denied"]),
+    reason: z.string().optional(),
+  }),
+]);
+
 /** Inbound frames the browser sends. */
-export type InboundFrame =
-  | { type: "audio"; data: string }
-  | { type: "audio_commit" }
-  | { type: "text"; content: string }
-  | {
-      type: "interrupt:resolve";
-      interrupt_id: string;
-      status: "approved" | "denied";
-      reason?: string;
-    };
+export type InboundFrame = z.infer<typeof InboundFrameSchema>;
 
 /** Outbound frames the server sends. */
 export type OutboundFrame =
@@ -96,13 +105,20 @@ export function handleInbound(
   session: RealtimeSession,
   socket: WebSocket,
 ): void {
-  let frame: InboundFrame;
+  let json: unknown;
   try {
-    frame = JSON.parse(raw) as InboundFrame;
+    json = JSON.parse(raw);
   } catch {
     send(socket, { type: "error", message: "Malformed JSON frame." });
     return;
   }
+  const parsed = InboundFrameSchema.safeParse(json);
+  if (!parsed.success) {
+    const unknownType = parsed.error.issues.some((issue) => issue.code === "invalid_union_discriminator");
+    send(socket, { type: "error", message: unknownType ? "Unknown frame type." : "Invalid frame." });
+    return;
+  }
+  const frame = parsed.data;
   switch (frame.type) {
     case "audio":
       session.sendAudio(Buffer.from(frame.data, "base64"));
@@ -134,8 +150,6 @@ export function handleInbound(
           }),
         );
       return;
-    default:
-      send(socket, { type: "error", message: "Unknown frame type." });
   }
 }
 

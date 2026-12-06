@@ -73,7 +73,7 @@ export async function createServer(config: ServerConfig): Promise<FastifyInstanc
   // 3. Rate limit (plugin — must be awaited; false disables)
   if (config.rate_limit !== false) {
     const rl = config.rate_limit === undefined ? undefined : config.rate_limit;
-    await registerRateLimit(app, rl);
+    await registerRateLimit(app, rl, resolveApiKey(config.api_key));
   }
 
   // 4. Auth — the `/studio` subtree (SPA assets + the SSE event stream)
