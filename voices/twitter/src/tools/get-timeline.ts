@@ -2,12 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { formatTweetLine } from "../utils/render.js";
+import { renderTweetList } from "../utils/render.js";
 import { twErrorMessage } from "../utils/format.js";
+import { cursorSchema, handleSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
-  username: z
-    .string()
+  username: handleSchema
     .optional()
     .describe("Handle (without @) to fetch. Omit to fetch the authenticated user's own timeline."),
   max_results: z
@@ -17,6 +17,9 @@ const parameters = z.object({
     .max(100)
     .default(20)
     .describe("How many tweets to return"),
+  pagination_token: cursorSchema
+    .optional()
+    .describe("next_token from an earlier result, to fetch the following page"),
 });
 
 export function createGetTimelineTool(client: TwitterClient): Tool<z.infer<typeof parameters>> {
@@ -52,16 +55,20 @@ export function createGetTimelineTool(client: TwitterClient): Tool<z.infer<typeo
         const page = await client.api.v2.userTimeline(userId, {
           max_results: input.max_results,
           "tweet.fields": ["public_metrics", "author_id", "created_at"],
+          ...(input.pagination_token ? { pagination_token: input.pagination_token } : {}),
         });
         const tweets = page.tweets ?? [];
         if (tweets.length === 0) {
           return { content: `@${handle} has no recent tweets visible.` };
         }
-        const header = `${tweets.length} recent tweet${tweets.length === 1 ? "" : "s"} from @${handle}:`;
-        const lines = tweets.map((t) => formatTweetLine(t, []));
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        const header = (n: number): string => `${n} recent tweet${n === 1 ? "" : "s"} from @${handle}:`;
+        const content = renderTweetList(header, tweets, [], {
+          max: input.max_results,
+          next_token: page.meta?.next_token,
+        });
+        return { content };
       } catch (error) {
-        return { content: twErrorMessage(error), is_error: true };
+        return { content: twErrorMessage(error, undefined, client.secrets), is_error: true };
       }
     },
   };
