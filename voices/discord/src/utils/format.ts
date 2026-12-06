@@ -1,3 +1,4 @@
+import { SecretsManager } from "@tuttiai/core";
 /** Format a number with commas (e.g. 12345 → "12,345"). */
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
@@ -23,7 +24,7 @@ export function messageUrl(
  * Format a discord.js error into a descriptive, user-fixable message.
  * The library throws `DiscordAPIError` with a numeric `code` and `status`.
  */
-export function discordErrorMessage(error: unknown, context?: string): string {
+function describeDiscordErrorMessage(error: unknown, context?: string): string {
   const where = context ? ` for ${context}` : "";
   if (error instanceof Error) {
     const e = error as { code?: number | string; status?: number; rawError?: { message?: string } };
@@ -48,4 +49,13 @@ export function discordErrorMessage(error: unknown, context?: string): string {
     return `${statusPrefix}Discord API error${where}: ${base}`;
   }
   return String(error);
+}
+
+/**
+ * Describe a failure for a tool result. The text is passed through
+ * `SecretsManager.redact` so a token or key carried in an upstream error
+ * message or request URL never reaches the model.
+ */
+export function discordErrorMessage(error: unknown, context?: string): string {
+  return SecretsManager.redact(describeDiscordErrorMessage(error, context));
 }

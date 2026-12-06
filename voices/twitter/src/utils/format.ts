@@ -1,3 +1,4 @@
+import { SecretsManager } from "@tuttiai/core";
 /** Format a number with commas (e.g. 12345 → "12,345"). */
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
@@ -27,7 +28,7 @@ export function tweetUrl(id: string): string {
  * Format a Twitter API error into a descriptive, user-fixable message.
  * Uses the HTTP status code if present on the error object.
  */
-export function twErrorMessage(error: unknown, context?: string): string {
+function describeTwErrorMessage(error: unknown, context?: string): string {
   const where = context ? ` for ${context}` : "";
   if (error instanceof Error) {
     const err = error as { code?: number; data?: { title?: string; detail?: string } };
@@ -52,4 +53,13 @@ export function twErrorMessage(error: unknown, context?: string): string {
     return `${statusPrefix}Twitter API error${where}: ${base}`;
   }
   return String(error);
+}
+
+/**
+ * Describe a failure for a tool result. The text is passed through
+ * `SecretsManager.redact` so a token or key carried in an upstream error
+ * message or request URL never reaches the model.
+ */
+export function twErrorMessage(error: unknown, context?: string): string {
+  return SecretsManager.redact(describeTwErrorMessage(error, context));
 }
