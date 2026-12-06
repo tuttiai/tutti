@@ -60,6 +60,7 @@
 - `traces`, `cost` and `interrupts` requests time out after 30 seconds (the `traces tail` stream is unchanged).
 - `deploy` refuses a deployment name (the agent key, when `deploy.name` is not set) that is not safe to write into generated scripts, with a hint to set `deploy.name`.
 - `tutti-ai init` refuses a project name that resolves outside the current directory (for example `../x`) instead of scaffolding there, and `tutti-ai search` and `voices` time out the registry request after 10 seconds instead of hanging.
+- `update` runs npm, yarn and pnpm with argument arrays rather than shell command strings, and `studio` opens the browser only for a plain `http://host:port/studio` URL (a crafted `--host` could otherwise reach `cmd.exe` on Windows).
 - The cost and interrupts commands now validate server responses and, when a response is malformed, exit with a clear error naming the endpoint instead of crashing.
 
 ### Minor Changes

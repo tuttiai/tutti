@@ -29,6 +29,7 @@ import type { EventBus } from "./event-bus.js";
 import { SecretsManager } from "./secrets.js";
 import { answerUnrunToolCalls, askForFinalAnswer, stoppedMidWork } from "./final-answer.js";
 import { abortable, abortError, raceAbort, throwIfAborted, withSignal } from "./run-abort.js";
+import { isRetryableProviderError, MAX_RETRY_AFTER_SECONDS } from "./providers/provider-errors.js";
 import { scopeFor, toolCallScope } from "./delegation/tool-call-scope.js";
 import { toolInputSchema } from "./tool-schema.js";
 import { callContext } from "./tool-call-context.js";
@@ -207,11 +208,16 @@ async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise
       // A provider cancelled by the run's signal fails like any other call.
       // Retrying it would only start another call nobody is waiting for.
       if (signal?.aborted) throw abortError(signal);
-      if (attempt >= MAX_PROVIDER_RETRIES || !(err instanceof ProviderError)) {
+      if (
+        attempt >= MAX_PROVIDER_RETRIES ||
+        !(err instanceof ProviderError) ||
+        !isRetryableProviderError(err)
+      ) {
         throw err;
       }
       if (err instanceof RateLimitError && err.retryAfter) {
-        const retryAfter = err.retryAfter;
+        // A long Retry-After is reported on the error but not slept in full.
+        const retryAfter = Math.min(err.retryAfter, MAX_RETRY_AFTER_SECONDS);
         logger.warn({ attempt, retryAfter }, "Rate limited, waiting before retry");
         await new Promise((r) => setTimeout(r, retryAfter * 1000));
       } else {
