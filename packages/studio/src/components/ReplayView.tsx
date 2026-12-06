@@ -7,6 +7,7 @@ import {
   type MessageBlock,
   type SessionSummary,
 } from "../api.js";
+import { ErrorBoundary } from "./ErrorBoundary.js";
 import { downloadFile, exportJSON, exportMarkdown } from "../replay-export.js";
 
 interface ReplayViewProps {
@@ -185,7 +186,9 @@ export function ReplayView({ session, onReplayed }: ReplayViewProps) {
         </div>
       ) : null}
 
-      <TurnDetail turn={turns.at(activeIndex)} index={activeIndex} />
+      <ErrorBoundary key={activeIndex} region="turn">
+        <TurnDetail turn={turns.at(activeIndex)} index={activeIndex} />
+      </ErrorBoundary>
     </div>
   );
 }

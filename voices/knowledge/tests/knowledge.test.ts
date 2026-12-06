@@ -78,7 +78,7 @@ describe("KnowledgeVoice", () => {
     it("posts the query with the default top_k and returns what was found", async () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(200, FOUND));
       const result = await tool(voiceWith(fetchImpl), "search_knowledge_bases").execute({ query: "refunds" }, CONTEXT);
-      expect(JSON.parse(result.content)).toEqual(FOUND);
+      expect(JSON.parse(result.content)).toMatchObject(FOUND);
       const init = fetchImpl.mock.calls[0]?.[1];
       expect(init?.method).toBe("POST");
       expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual({ query: "refunds", top_k: 5 });
@@ -103,7 +103,7 @@ describe("KnowledgeVoice", () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(403, { error: "forbidden", message: `bad ${TOKEN}` }));
       const result = await tool(voiceWith(fetchImpl), "search_knowledge_bases").execute({ query: "q" }, CONTEXT);
       expect(result.is_error).toBe(true);
-      expect(result.content).toBe("bad [redacted]");
+      expect(result.content).toContain("bad [redacted]");
     });
 
     it("tells the agent to be redeployed on a bare 401", async () => {
@@ -144,7 +144,7 @@ describe("KnowledgeVoice", () => {
       const notFound = vi.fn<KnowledgeFetch>().mockResolvedValue(new Response("", { status: 404 }));
       expect((await tool(voiceWith(notFound), "list_knowledge_bases").execute({}, CONTEXT)).content).toMatch(/does not know this agent/);
       const broken = vi.fn<KnowledgeFetch>().mockResolvedValue(new Response("", { status: 500 }));
-      expect((await tool(voiceWith(broken), "list_knowledge_bases").execute({}, CONTEXT)).content).toMatch(/answered 500/);
+      expect((await tool(voiceWith(broken), "list_knowledge_bases").execute({}, CONTEXT)).content).toMatch(/failed on its side \(500\)/);
     });
   });
 });

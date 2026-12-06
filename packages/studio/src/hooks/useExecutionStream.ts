@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from "react";
 
 import type { ExecutionEvent } from "../api.js";
+import { parseExecutionEvent } from "../event-guard.js";
 
 /** Per-node visual status driven by execution events. */
 export type NodeRunStatus =
@@ -120,12 +121,10 @@ export function useExecutionStream(): ExecutionState {
       // `MessageEvent.data` is `any` in the DOM lib; narrow before parsing.
       const data: unknown = msg.data;
       if (typeof data !== "string") return;
-      try {
-        const event = JSON.parse(data) as ExecutionEvent;
-        dispatch({ type: "event", event });
-      } catch {
-        // Malformed frame — ignore. Server only emits valid JSON.
-      }
+      // Drops invalid JSON and well-formed JSON of the wrong shape alike:
+      // agent output rides in these frames, so nothing unchecked reaches React.
+      const event = parseExecutionEvent(data);
+      if (event !== null) dispatch({ type: "event", event });
     };
     return (): void => {
       source.close();
