@@ -55,6 +55,7 @@
 
 ### Fixed
 
+- `tutti-ai init` refuses a project name that resolves outside the current directory (for example `../x`) instead of scaffolding there, and `tutti-ai search` and `voices` time out the registry request after 10 seconds instead of hanging.
 - The cost and interrupts commands now validate server responses and, when a response is malformed, exit with a clear error naming the endpoint instead of crashing.
 
 ### Minor Changes
