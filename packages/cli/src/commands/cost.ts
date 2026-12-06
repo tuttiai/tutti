@@ -17,6 +17,7 @@ import {
   type CostBudgetsResponse,
   type CostRunsResponse,
 } from "@tuttiai/types";
+import { serverRequestSignal } from "../request-timeout.js";
 import { parseServerResponse } from "../server-response.js";
 import {
   parseLastWindow,
@@ -96,7 +97,7 @@ async function fetchRuns(
   const url = baseUrl.replace(/\/$/, "") + "/cost/runs?" + params.toString();
   let res: Response;
   try {
-    res = await fetch(url, { headers: resolveAuthHeader(opts) });
+    res = await fetch(url, { headers: resolveAuthHeader(opts), signal: serverRequestSignal() });
   } catch (err) {
     explainConnectionError(err, baseUrl);
   }
@@ -111,7 +112,7 @@ async function fetchTools(
   const url = baseUrl.replace(/\/$/, "") + "/cost/tools";
   let res: Response;
   try {
-    res = await fetch(url, { headers: resolveAuthHeader(opts) });
+    res = await fetch(url, { headers: resolveAuthHeader(opts), signal: serverRequestSignal() });
   } catch {
     // Live tracer data is best-effort — failure is non-fatal so the
     // analyze command still runs (and the user still sees the
@@ -134,7 +135,7 @@ async function fetchBudgets(
   const url = baseUrl.replace(/\/$/, "") + "/cost/budgets" + (qs ? "?" + qs : "");
   let res: Response;
   try {
-    res = await fetch(url, { headers: resolveAuthHeader(opts) });
+    res = await fetch(url, { headers: resolveAuthHeader(opts), signal: serverRequestSignal() });
   } catch (err) {
     explainConnectionError(err, baseUrl);
   }

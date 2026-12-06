@@ -70,8 +70,25 @@ export class TuttiInbox {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    for (const adapter of this.adapterByPlatform.values()) {
-      await adapter.start((msg) => this.onInbound(msg));
+    const running: InboxAdapter[] = [];
+    try {
+      for (const adapter of this.adapterByPlatform.values()) {
+        await adapter.start((msg) => this.onInbound(msg));
+        running.push(adapter);
+      }
+    } catch (err) {
+      // Leave nothing half-started: stop what did start and allow a retry.
+      this.started = false;
+      await Promise.all(
+        running.map(async (a) => {
+          try {
+            await a.stop();
+          } catch (stopErr) {
+            this.emitError(a.platform, undefined, "receive", stopErr);
+          }
+        }),
+      );
+      throw err;
     }
     // Periodically GC idle rate-limit buckets so long-lived inboxes
     // don't accumulate state for one-message users.
@@ -147,6 +164,7 @@ export class TuttiInbox {
     });
 
     let sessionId: string | undefined;
+    let stage: "dispatch" | "reply" = "dispatch";
     try {
       const key = identityKey(msg.platform, msg.platform_user_id);
       sessionId = (await this.identityStore.resolve(key)) ?? undefined;
@@ -154,6 +172,7 @@ export class TuttiInbox {
       if (!sessionId) {
         await this.identityStore.bind(key, result.session_id);
       }
+      stage = "reply";
       const replyText = result.output;
       if (replyText && replyText.length > 0) {
         await adapter.send(msg.platform_chat_id, { text: replyText });
@@ -167,7 +186,6 @@ export class TuttiInbox {
         duration_ms: Date.now() - startedAt,
       });
     } catch (err) {
-      const stage = sessionId === undefined ? "dispatch" : "reply";
       this.emitError(msg.platform, msg.platform_chat_id, stage, err, msg);
     }
   }

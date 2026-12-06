@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import chalk from "chalk";
 import Enquirer from "enquirer";
 import { TEMPLATES, getTemplate } from "../templates/index.js";
@@ -23,7 +23,17 @@ export async function initCommand(projectName?: string, templateId?: string): Pr
     process.exit(1);
   }
 
-  const dir = join(process.cwd(), projectName);
+  const cwd = process.cwd();
+  const dir = join(cwd, projectName);
+
+  // A name such as "../x" would otherwise scaffold a project outside the
+  // directory the user ran the command in.
+  const fromCwd = relative(cwd, dir);
+  if (fromCwd === "" || fromCwd === ".." || fromCwd.startsWith(".." + sep) || isAbsolute(fromCwd)) {
+    logger.error({ name: projectName }, "Project name must stay inside the current directory");
+    console.error(chalk.dim('  Use a plain name such as "my-agent".'));
+    process.exit(1);
+  }
 
   if (existsSync(dir)) {
     logger.error({ dir: `${projectName}/` }, "Directory already exists");
