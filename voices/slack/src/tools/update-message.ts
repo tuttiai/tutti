@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { channelIdSchema, tsSchema } from "../utils/schemas.js";
 import { slackErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  channel: z.string().min(1).describe("Channel ID containing the message"),
-  ts: z.string().min(1).describe("Timestamp ID of the message to update"),
+  channel: channelIdSchema.describe("Channel ID containing the message"),
+  ts: tsSchema.describe("Timestamp ID of the message to update"),
   text: z.string().min(1).max(40000).describe("New message body (Slack mrkdwn supported)"),
 });
 

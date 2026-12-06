@@ -2,11 +2,13 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE } from "../utils/render.js";
 import { discordErrorMessage, messageUrl } from "../utils/format.js";
 
 const parameters = z.object({
-  channel_id: z.string().min(1).describe("ID of the channel containing the message"),
-  message_id: z.string().min(1).describe("ID of the message to fetch"),
+  channel_id: snowflakeSchema.describe("ID of the channel containing the message"),
+  message_id: snowflakeSchema.describe("ID of the message to fetch"),
 });
 
 export function createGetMessageTool(client: DiscordClient): Tool<z.infer<typeof parameters>> {
@@ -34,6 +36,7 @@ export function createGetMessageTool(client: DiscordClient): Tool<z.infer<typeof
           ? `\nEdited: ${new Date(msg.editedTimestamp).toISOString()}`
           : "";
         const lines = [
+          UNTRUSTED_NOTICE,
           `Message ${msg.id}`,
           `Author: @${msg.author.username}${msg.author.bot ? " [bot]" : ""}`,
           `Channel: #${channel.name ?? input.channel_id}`,
@@ -45,7 +48,7 @@ export function createGetMessageTool(client: DiscordClient): Tool<z.infer<typeof
         return { content: lines.join("\n") };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `message ${input.message_id}`),
+          content: discordErrorMessage(error, `message ${input.message_id}`, client.secrets),
           is_error: true,
         };
       }
