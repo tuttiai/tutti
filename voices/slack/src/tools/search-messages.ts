@@ -2,13 +2,16 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { channelIdSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE } from "../utils/render.js";
 import { authorLabel, formatTs, slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
-  channel: z.string().min(1).describe("Channel ID to search"),
+  channel: channelIdSchema.describe("Channel ID to search"),
   query: z
     .string()
     .min(1)
+    .max(500)
     .describe("Case-insensitive substring to match in message text"),
   limit: z
     .number()
@@ -63,7 +66,7 @@ export function createSearchMessagesTool(
           const when = formatTs(m.ts);
           return `${m.ts} · @${authorLabel(m)} · ${when}\n${truncate(m.text ?? "", 200)}`;
         });
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n\n")}` };
       } catch (error) {
         return {
           content: slackErrorMessage(error, `channel ${input.channel}`),
