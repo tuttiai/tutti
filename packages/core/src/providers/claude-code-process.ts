@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 
 import { claudeCodeEnv } from "./claude-code-env.js";
+
+/** Most stdout kept. A reply is one JSON object, so this is far above any real one. */
+const MAX_STDOUT_BYTES = 32 * 1024 * 1024;
+/** Most stderr kept. Only the start is used, for an error message. */
+const MAX_STDERR_BYTES = 1024 * 1024;
+/** How long to wait for "close" after a kill before giving up on the pipes. */
+const KILL_GRACE_MS = 2_000;
 
 /** What one `claude -p` invocation produced. */
 export interface ClaudeCodeRunResult {
@@ -64,29 +72,47 @@ export function runClaudeCode(
       cwd: invocation.cwd,
       stdio: ["pipe", "pipe", "pipe"],
       shell: false,
+      // Own process group (POSIX), so a kill reaches grandchildren too.
+      detached: process.platform !== "win32",
       // Always set: a spawn without `env` would pass the whole server environment.
       env: claudeCodeEnv(invocation.env),
     });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
+    const out = new Capped(MAX_STDOUT_BYTES);
+    const err = new Capped(MAX_STDERR_BYTES);
     let timed_out = false;
     let aborted = false;
+    let done = false;
+    let grace: NodeJS.Timeout | undefined;
+    const stop = (): void => {
+      killTree(child);
+      grace ??= setTimeout(() => finish({}), KILL_GRACE_MS);
+    };
     const timer = setTimeout(() => {
       timed_out = true;
-      child.kill("SIGKILL");
+      stop();
     }, invocation.timeout_ms);
     const onAbort = (): void => {
       aborted = true;
-      child.kill("SIGKILL");
+      stop();
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     const finish = (extra: Partial<ClaudeCodeRunResult>): void => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       signal?.removeEventListener("abort", onAbort);
-      resolve({ exit_code: null, stdout: text(out), stderr: text(err), timed_out, ...(aborted && { aborted }), ...extra });
+      child.stdout.removeAllListeners("data");
+      child.stderr.removeAllListeners("data");
+      const note = out.overflowed ? "\n[Claude Code output exceeded the size limit and the process was stopped]" : "";
+      resolve({ exit_code: null, stdout: out.text(), stderr: err.text() + note, timed_out, ...(aborted && { aborted }), ...extra });
     };
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (!out.push(chunk)) stop();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      err.push(chunk);
+    });
     child.on("error", (error: NodeJS.ErrnoException) => finish({ spawn_error: error }));
     child.on("close", (code) => finish({ exit_code: code }));
     // A child that exits before reading stdin raises EPIPE here; "close" reports it.
@@ -95,6 +121,42 @@ export function runClaudeCode(
   });
 }
 
-function text(chunks: Buffer[]): string {
-  return Buffer.concat(chunks).toString("utf8");
+/** Collects chunks up to a byte cap, dropping the rest. */
+class Capped {
+  overflowed = false;
+  private readonly chunks: Buffer[] = [];
+  private size = 0;
+
+  constructor(private readonly cap: number) {}
+
+  /** @returns False once the cap has been passed. */
+  push(chunk: Buffer): boolean {
+    const room = this.cap - this.size;
+    if (chunk.length > room) {
+      this.overflowed = true;
+      if (room > 0) this.chunks.push(chunk.subarray(0, room));
+      this.size = this.cap;
+      return false;
+    }
+    this.chunks.push(chunk);
+    this.size += chunk.length;
+    return true;
+  }
+
+  text(): string {
+    return Buffer.concat(this.chunks).toString("utf8");
+  }
+}
+
+/** SIGKILL the child's whole process group, or just the child where there is none. */
+function killTree(child: ChildProcess): void {
+  try {
+    if (child.pid !== undefined && process.platform !== "win32") {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    }
+  } catch {
+    // The group is already gone, or was never ours: fall through to the child.
+  }
+  child.kill("SIGKILL");
 }

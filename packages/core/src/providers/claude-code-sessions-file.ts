@@ -14,7 +14,25 @@ import { logger } from "../logger.js";
  * ids, never message content.
  */
 
-const EntrySchema = z.object({ session_id: z.string().min(1), stored_at: z.number().finite() });
+/**
+ * A session id goes onto the CLI's command line after `--resume`, and the file
+ * it is read from can be edited by anyone with write access to it. Only the
+ * shape of an id the CLI mints (a UUID) is accepted, so one can never start
+ * with `-` and read as a flag, or carry a path or whitespace.
+ */
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+/**
+ * Whether `value` is safe to pass as a Claude Code session id.
+ *
+ * @param value - A candidate session id.
+ * @returns True for a plain alphanumeric id with dashes or underscores.
+ */
+export function isSafeSessionId(value: string): boolean {
+  return SESSION_ID.test(value);
+}
+
+const EntrySchema = z.object({ session_id: z.string().refine(isSafeSessionId, "unsafe session id"), stored_at: z.number().finite() });
 
 const RegistryFileSchema = z.object({
   version: z.literal(1),
