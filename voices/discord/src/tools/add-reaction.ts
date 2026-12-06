@@ -2,14 +2,13 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { emojiSchema, snowflakeSchema } from "../utils/schemas.js";
 import { discordErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  channel_id: z.string().min(1).describe("ID of the channel containing the message"),
-  message_id: z.string().min(1).describe("ID of the message to react to"),
-  emoji: z
-    .string()
-    .min(1)
+  channel_id: snowflakeSchema.describe("ID of the channel containing the message"),
+  message_id: snowflakeSchema.describe("ID of the message to react to"),
+  emoji: emojiSchema
     .describe(
       "Unicode emoji (e.g. '👍') or a custom emoji in the format 'name:id' (e.g. 'partyparrot:749456789')",
     ),
@@ -40,7 +39,7 @@ export function createAddReactionTool(client: DiscordClient): Tool<z.infer<typeo
         return { content: `Reacted with ${input.emoji} to message ${input.message_id}` };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `message ${input.message_id}`),
+          content: discordErrorMessage(error, `message ${input.message_id}`, client.secrets),
           is_error: true,
         };
       }

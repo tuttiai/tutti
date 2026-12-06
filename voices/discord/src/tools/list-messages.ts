@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient, DiscordMessageLike } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE, minSnowflake } from "../utils/render.js";
 import { discordErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
-  channel_id: z.string().min(1).describe("ID of the channel to read from"),
+  channel_id: snowflakeSchema.describe("ID of the channel to read from"),
   limit: z
     .number()
     .int()
@@ -13,8 +15,8 @@ const parameters = z.object({
     .max(100)
     .default(50)
     .describe("How many messages to return (max 100)"),
-  before: z.string().optional().describe("Return messages sent before this message ID"),
-  after: z.string().optional().describe("Return messages sent after this message ID"),
+  before: snowflakeSchema.optional().describe("Return messages sent before this message ID"),
+  after: snowflakeSchema.optional().describe("Return messages sent after this message ID"),
 });
 
 /** Render a single message as a compact block for list output. */
@@ -60,10 +62,15 @@ export function createListMessagesTool(client: DiscordClient): Tool<z.infer<type
           messages.length === 1 ? "" : "s"
         } in #${channel.name ?? input.channel_id}:`;
         const lines = messages.map(formatListEntry);
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        const oldest = minSnowflake(messages.map((m) => m.id));
+        const more =
+          messages.length >= input.limit && oldest
+            ? `\n\nMore may be available. Pass before: "${oldest}" to get older messages.`
+            : "";
+        return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n\n")}${more}` };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `channel ${input.channel_id}`),
+          content: discordErrorMessage(error, `channel ${input.channel_id}`, client.secrets),
           is_error: true,
         };
       }
