@@ -1,4 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+
+const warn = vi.hoisted(() => vi.fn());
+
+vi.mock("@tuttiai/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tuttiai/core")>();
+  return {
+    ...actual,
+    createLogger: () => ({ warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() }),
+  };
+});
 
 import { dockerEnvInstruction } from "../src/dockerfile-env.js";
 import { buildDockerfile } from "../src/targets/docker.js";
@@ -48,6 +58,10 @@ function manifest(env: Record<string, string>): DeployManifest {
   };
 }
 
+afterEach(() => {
+  warn.mockClear();
+});
+
 describe("dockerEnvInstruction", () => {
   const awkward = [
     "plain",
@@ -65,7 +79,6 @@ describe("dockerEnvInstruction", () => {
     "\\$HOME",
     "a\\nb",
     "# not a comment",
-    "tab\there",
     "back`tick`",
     "caf\u00e9 \u2603",
   ];
@@ -89,10 +102,29 @@ describe("dockerEnvInstruction", () => {
     expect(dockerEnvInstruction("K", '\\"$')).toBe('ENV K="\\\\\\"\\$"');
   });
 
-  it("refuses a value with a line feed or carriage return and names the variable", () => {
-    for (const value of ["a\nb", "a\r\nb", "a\rb", "\n"]) {
-      expect(() => dockerEnvInstruction("NOTE", value)).toThrow(/NOTE.*line break/);
+  it("writes a line feed, carriage return and tab as the old two-character escapes", () => {
+    expect(dockerEnvInstruction("K", "a\nb")).toBe('ENV K="a\\nb"');
+    expect(dockerEnvInstruction("K", "a\r\nb")).toBe('ENV K="a\\r\\nb"');
+    expect(dockerEnvInstruction("K", "a\tb")).toBe('ENV K="a\\tb"');
+    for (const value of ["a\nb", "-----BEGIN-----\nabc\n-----END-----", 'q"\\\n']) {
+      expect(dockerEnvInstruction("K", value)).toBe(`ENV K=${JSON.stringify(value)}`);
     }
+  });
+
+  it("escapes $ and keeps the old newline escapes when both are present", () => {
+    expect(dockerEnvInstruction("K", "$HOME\n${X}")).toBe('ENV K="\\$HOME\\n\\${X}"');
+  });
+
+  it("warns once per variable with a newline, carriage return or tab, naming it, and not for others", () => {
+    dockerEnvInstruction("PEM", "a\nb");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[1])).toMatch(/PEM.*cannot hold a real newline.*\\n, \\r and \\t escapes/);
+    warn.mockClear();
+    dockerEnvInstruction("TABBED", "a\tb");
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockClear();
+    dockerEnvInstruction("PLAIN", "x $y");
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -102,7 +134,9 @@ describe("buildDockerfile env values", () => {
     expect(dockerfile).toContain('ENV GREETING="hi \\$HOME and \\${USER}"');
   });
 
-  it("refuses to render a Dockerfile for a value with a newline", () => {
-    expect(() => buildDockerfile(manifest({ NOTE: "line one\nline two" }))).toThrow(/NOTE/);
+  it("renders a value with a newline using the old escapes and warns", () => {
+    const dockerfile = buildDockerfile(manifest({ NOTE: "line one\nline two" }));
+    expect(dockerfile).toContain('ENV NOTE="line one\\nline two"');
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
