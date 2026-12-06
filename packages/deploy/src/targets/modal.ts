@@ -55,7 +55,15 @@ function modalSecretName(envVarName: string): string {
  * values).
  */
 function quotePy(s: string): string {
-  return "'" + s.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
+  return (
+    "'" +
+    s
+      .replace(/\\/g, "\\\\")
+      .replace(/'/g, "\\'")
+      .replace(/\n/g, "\\n")
+      .replace(/\r/g, "\\r") +
+    "'"
+  );
 }
 
 /** Emit `NAME = modal.Secret.from_name('tutti-name')` lines for every secret. */

@@ -176,6 +176,9 @@ function errorResult(message: string): string {
 }
 
 function sendResult(client: RealtimeClient, call_id: string, content: string): void {
+  // The socket may have closed while the tool ran or an approval was pending;
+  // runCall is fire-and-forget, so a throw here would be an unhandled rejection.
+  if (!client.isConnected()) return;
   client.send(buildFunctionCallOutput(call_id, content));
   client.send(buildResponseCreate());
 }
