@@ -17,6 +17,8 @@ export class PostgresSessionStore implements SessionStore {
   private pool: InstanceType<typeof Pool>;
   private readonly cache = new Map<string, Session>();
   private readonly lru: SessionLru;
+  /** The newest write issued per session, so the next one can wait for it. */
+  private readonly writes = new Map<string, Promise<void>>();
 
   /**
    * @param connectionString - The Postgres connection URL.
@@ -53,10 +55,10 @@ export class PostgresSessionStore implements SessionStore {
     };
     this.remember(session);
 
-    // Fire-and-forget INSERT — the session object is returned synchronously
-    // to satisfy the SessionStore interface
-    this.pool
-      .query(
+    // Fire-and-forget INSERT: the session object is returned synchronously
+    // to satisfy the SessionStore interface.
+    this.enqueue(session.id, "Failed to persist session to Postgres", () =>
+      this.pool.query(
         `INSERT INTO tutti_sessions (id, agent_name, messages, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)`,
         [
@@ -66,13 +68,8 @@ export class PostgresSessionStore implements SessionStore {
           session.created_at,
           session.updated_at,
         ],
-      )
-      .catch((err) => {
-        logger.error(
-          { error: err instanceof Error ? err.message : String(err), session: session.id },
-          "Failed to persist session to Postgres",
-        );
-      });
+      ),
+    );
 
     return session;
   }
@@ -138,20 +135,38 @@ export class PostgresSessionStore implements SessionStore {
       cached.messages = messages;
       cached.updated_at = new Date();
     }
-    // Fire-and-forget UPDATE
-    this.pool
-      .query(
+    // Fire-and-forget UPDATE, queued behind this session's earlier writes.
+    this.enqueue(id, "Failed to update session in Postgres", () =>
+      this.pool.query(
         `UPDATE tutti_sessions
          SET messages = $1, updated_at = NOW()
          WHERE id = $2`,
         [JSON.stringify(messages), id],
-      )
-      .catch((err) => {
-        logger.error(
-          { error: err instanceof Error ? err.message : String(err), session: id },
-          "Failed to update session in Postgres",
-        );
-      });
+      ),
+    );
+  }
+
+  /**
+   * Run a write once the session's previous write has settled. A pool runs
+   * queries on separate connections, so without this an UPDATE can reach the
+   * table before the INSERT it follows (and match no row), or an older
+   * UPDATE can land after a newer one. The first write for an idle session
+   * is issued at once; a failed write is logged and does not block the next.
+   */
+  private enqueue(id: string, failure: string, write: () => Promise<unknown>): void {
+    const previous = this.writes.get(id);
+    const run = (): Promise<void> =>
+      write().then(
+        () => undefined,
+        (err: unknown) => {
+          logger.error({ error: err instanceof Error ? err.message : String(err), session: id }, failure);
+        },
+      );
+    const next = previous ? previous.then(run) : run();
+    this.writes.set(id, next);
+    void next.then(() => {
+      if (this.writes.get(id) === next) this.writes.delete(id);
+    });
   }
 
   private remember(session: Session): void {

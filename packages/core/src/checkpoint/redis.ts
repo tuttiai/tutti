@@ -126,14 +126,16 @@ export class RedisCheckpointStore implements CheckpointStore {
     const pattern = this.prefix + ":" + session_id + ":*";
     const latestKey = this.latestKey(session_id);
 
-    const turnKeys: string[] = [];
+    // SCAN may report a key more than once, so collect into a Set.
+    const found = new Set<string>();
     const stream = this.client.scanStream({ match: pattern, count: 100 });
     for await (const rawKeys of stream as AsyncIterable<string[]>) {
       for (const k of rawKeys) {
-        if (k !== latestKey) turnKeys.push(k);
+        if (k !== latestKey) found.add(k);
       }
     }
-    if (turnKeys.length === 0) return [];
+    if (found.size === 0) return [];
+    const turnKeys = [...found];
 
     // Sort by numeric turn so the `list` contract (ascending order) holds
     // even though SCAN is order-agnostic.
