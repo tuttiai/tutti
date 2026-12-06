@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 
+import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { GraphCanvas, type SelectedNode } from "./components/GraphCanvas.js";
 import { ReplayView } from "./components/ReplayView.js";
 import { RunBar } from "./components/RunBar.js";
@@ -56,11 +57,13 @@ export function App() {
             <div className="studio__list-section">Graphs</div>
             <div className="studio__list-empty">No graphs loaded yet</div>
             <div className="studio__list-section">Sessions</div>
-            <SessionsList
-              selectedId={replaySession?.id ?? null}
-              execution={execution}
-              onSelect={onSelectSession}
-            />
+            <ErrorBoundary region="sessions list">
+              <SessionsList
+                selectedId={replaySession?.id ?? null}
+                execution={execution}
+                onSelect={onSelectSession}
+              />
+            </ErrorBoundary>
           </nav>
         </aside>
 
@@ -72,9 +75,13 @@ export function App() {
           />
           <div className="studio__canvas-body">
             {centerTab === "graph" || replaySession === null ? (
-              <GraphCanvas execution={execution} onSelect={setSelectedNode} />
+              <ErrorBoundary region="graph">
+                <GraphCanvas execution={execution} onSelect={setSelectedNode} />
+              </ErrorBoundary>
             ) : (
-              <ReplayView session={replaySession} onReplayed={onReplayed} />
+              <ErrorBoundary key={replaySession.id} region="replay">
+                <ReplayView session={replaySession} onReplayed={onReplayed} />
+              </ErrorBoundary>
             )}
           </div>
         </main>
@@ -84,18 +91,22 @@ export function App() {
             <>
               <header className="studio__inspector-header">Inspector</header>
               <div className="studio__inspector-body">
-                <NodeInspector
-                  node={selectedNode}
-                  execution={execution}
-                  onClose={(): void => setSelectedNode(null)}
-                />
+                <ErrorBoundary key={selectedNode.id} region="inspector">
+                  <NodeInspector
+                    node={selectedNode}
+                    execution={execution}
+                    onClose={(): void => setSelectedNode(null)}
+                  />
+                </ErrorBoundary>
               </div>
             </>
           ) : (
             <>
               <header className="studio__inspector-header">Session</header>
               <div className="studio__inspector-body">
-                <SessionPanel state={execution} />
+                <ErrorBoundary region="session summary">
+                  <SessionPanel state={execution} />
+                </ErrorBoundary>
               </div>
             </>
           )}
