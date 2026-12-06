@@ -123,3 +123,23 @@ describe("web url-guard DNS gap", () => {
     await expect(safeFetch("http://localtest.me/")).rejects.toThrow();
   });
 });
+
+describe("reserved, multicast and metadata hosts", () => {
+  it.each([
+    "http://192.0.0.1/",
+    "http://198.18.0.1/",
+    "http://198.19.255.255/",
+    "http://224.0.0.1/",
+    "http://240.0.0.1/",
+    "http://255.255.255.255/",
+    "http://[ff02::1]/",
+    "http://[100::1]/",
+    "http://[::ffff:e000:1]/",
+  ])("refuses %s", (url) => {
+    expect(() => assertSafeUrl(url)).toThrow();
+  });
+
+  it.each(["http://198.17.0.1/", "http://198.20.0.1/", "http://223.255.255.255/", "http://192.0.1.1/"])("still accepts the public neighbour %s", (url) => {
+    expect(() => assertSafeUrl(url)).not.toThrow();
+  });
+});

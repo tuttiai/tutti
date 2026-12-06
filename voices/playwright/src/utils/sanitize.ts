@@ -8,17 +8,20 @@ export class UrlValidationError extends Error {
 
 /**
  * Private, link-local and carrier-grade NAT IPv4 ranges: 10/8, 172.16/12,
- * 192.168/16, 169.254/16 (cloud metadata) and 100.64/10, plus 0/8.
+ * 192.168/16, 169.254/16 (cloud metadata) and 100.64/10, plus 0/8, 192.0.0/24, 198.18/15 and 224/4 upwards (multicast, reserved, broadcast).
  * Loopback (127/8, localhost) is deliberately not here: this voice exists to
  * drive a browser at the app under test, and its own tests run against a
  * local server. `URL` has already rewritten decimal, octal and hex forms to
  * dotted quads before this runs.
  */
 const BLOCKED_IPV4 =
-  /^(?:0\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+  /^(?:0\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|192\.0\.0\.|198\.1[89]\.|(?:22[4-9]|2[3-5]\d)\.)/;
+
+/** Cloud metadata names. They resolve to 169.254.169.254 inside the cloud, which the IP checks cannot see. */
+const METADATA_HOSTS = new Set(["metadata.google.internal", "metadata.goog"]);
 
 /** IPv6 unique-local (fc00::/7), link-local (fe80::/10), and IPv4-mapped addresses, bracketed as `URL` gives them. */
-const BLOCKED_IPV6 = /^\[(?:f[cd][0-9a-f]{0,2}:|fe[89ab][0-9a-f]?:|::ffff:|::\])/;
+const BLOCKED_IPV6 = /^\[(?:f[cd][0-9a-f]{0,2}:|fe[89ab][0-9a-f]?:|ff[0-9a-f]{2}:|100::|::ffff:|::\])/;
 
 /**
  * Expand a bracketed IPv6 host, as `URL` serialises it, into its eight 16-bit
@@ -79,7 +82,7 @@ export class UrlSanitizer {
       throw new UrlValidationError(url, "URL must use http:// or https:// protocol");
     }
     const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
-    if (BLOCKED_IPV4.test(host) || BLOCKED_IPV6.test(host) || embedsBlockedIpv4(host, isBlockedEmbeddedV4)) {
+    if (METADATA_HOSTS.has(host) || BLOCKED_IPV4.test(host) || BLOCKED_IPV6.test(host) || embedsBlockedIpv4(host, isBlockedEmbeddedV4)) {
       throw new UrlValidationError(url, "URL not allowed: " + url);
     }
     return url;
