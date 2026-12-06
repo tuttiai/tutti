@@ -28,6 +28,8 @@ export function createListPullRequestsTool(octokit: Octokit): Tool<z.infer<typeo
           return { content: `No ${input.state} pull requests in ${input.owner}/${input.repo}` };
         }
 
+        const more =
+          prs.length === input.limit ? `\n[Showing ${prs.length}, the most recent; more may exist. Raise limit (max 100) to see more.]` : "";
         const lines = prs.map((pr) => {
           const author = pr.user?.login ?? "unknown";
           const branch = `${pr.head.ref} → ${pr.base.ref}`;
@@ -35,7 +37,7 @@ export function createListPullRequestsTool(octokit: Octokit): Tool<z.infer<typeo
         });
 
         return {
-          content: `${input.owner}/${input.repo} — ${input.state} PRs:\n${lines.join("\n")}`,
+          content: `${input.owner}/${input.repo}: ${input.state} PRs:\n${lines.join("\n")}${more}`,
         };
       } catch (error) {
         return { content: ghErrorMessage(error, input.owner + "/" + input.repo), is_error: true };

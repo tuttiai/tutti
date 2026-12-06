@@ -399,7 +399,7 @@ describe("get_pull_request", () => {
 
     const content = await read();
 
-    expect(octokit.pulls.listReviews).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 10, per_page: 100 });
+    expect(octokit.pulls.listReviews).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 10, per_page: 100, page: 1 });
     expect(content).toContain("Inline review comments: 0");
     expect(content).toContain("Reviews: 2");
     expect(content).toContain("  - commented by chihab-a on 0d3d1b7 at 2026-10-06T07:58:00Z (review 5425236748)");
@@ -416,15 +416,15 @@ describe("get_pull_request", () => {
     expect(content).toContain("Reviews: could not be read [403]");
   });
 
-  it("says when it shows only the first hundred reviews", async () => {
+  it("says when it shows only the latest hundred reviews", async () => {
     octokit.pulls.get.mockResolvedValue({ data: { ...PR, draft: true } });
     const many = Array.from({ length: 100 }, (_, id) => ({ id, state: "COMMENTED", user: null, commit_id: null, submitted_at: "2026-10-06T08:00:00Z" }));
-    octokit.pulls.listReviews.mockResolvedValue({ data: many });
+    octokit.pulls.listReviews.mockResolvedValueOnce({ data: many }).mockResolvedValueOnce({ data: [many[0]] });
 
     const content = await read();
 
     expect(content).toContain("State: open (draft)");
-    expect(content).toContain("Reviews: 100 (showing the first 100)");
+    expect(content).toContain("Reviews: 101 (showing the latest 100)");
     expect(content).toContain("  - commented by unknown at 2026-10-06T08:00:00Z (review 0)");
   });
 });
@@ -821,7 +821,7 @@ describe("format utilities", () => {
 
   it("ghErrorMessage handles 403", () => {
     const err = Object.assign(new Error("Forbidden"), { status: 403 });
-    expect(ghErrorMessage(err)).toContain("rate limited");
+    expect(ghErrorMessage(err)).toContain("permission problem");
   });
 
   it("ghErrorMessage handles 404", () => {
