@@ -84,6 +84,21 @@ function assertNoHeaderBreaks(args: EmailSendArgs): void {
   }
 }
 
+function toListEntry(msg: ImapMessage, unread: boolean): EmailListEntry {
+  const entry: EmailListEntry = { uid: msg.uid, unread };
+  if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
+  const sender = msg.envelope?.from?.[0];
+  if (sender) {
+    const f: EmailListEntry["from"] = {};
+    if (sender.address !== undefined) f.address = sender.address;
+    if (sender.name !== undefined) f.name = sender.name;
+    entry.from = f;
+  }
+  if (msg.envelope?.subject) entry.subject = msg.envelope.subject;
+  if (msg.envelope?.date) entry.date = msg.envelope.date;
+  return entry;
+}
+
 /** Constructor / forKey options for {@link EmailClientWrapper}. */
 export interface EmailClientWrapperOptions {
   imap: ImapConnectOptions;
@@ -293,25 +308,29 @@ export class EmailClientWrapper {
     if (args.unseenOnly) filter.seen = false;
     if (args.since) filter.since = args.since;
     const limit = args.limit ?? 10;
+    const unread = filter.seen === false;
+    if (imap.search) {
+      // Ask for UIDs only (cheap), keep the newest `limit`, and fetch just those.
+      const found = await imap.search(
+        args.unseenOnly || args.since ? filter : { all: true },
+        { uid: true },
+      );
+      if (!found || found.length === 0) return [];
+      const newest = [...found].sort((a, b) => a - b).slice(-limit);
+      const out: EmailListEntry[] = [];
+      for await (const msg of imap.fetch(newest.join(","), { envelope: true, uid: true }, { uid: true })) {
+        out.push(toListEntry(msg, unread));
+      }
+      return out.sort((a, b) => b.uid - a.uid);
+    }
+    // Fallback for a client without `search`: IMAP yields oldest first, so
+    // keep a sliding window of the newest `limit` entries.
     const out: EmailListEntry[] = [];
-    // IMAP yields oldest first. Keep a sliding window of the newest `limit`
-    // entries so "recent" means recent, rather than the first N ever received.
     for await (const msg of imap.fetch(filter, { envelope: true, uid: true })) {
       if (out.length >= limit) out.shift();
-      const entry: EmailListEntry = { uid: msg.uid, unread: filter.seen === false };
-      if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
-      const sender = msg.envelope?.from?.[0];
-      if (sender) {
-        const f: EmailListEntry["from"] = {};
-        if (sender.address !== undefined) f.address = sender.address;
-        if (sender.name !== undefined) f.name = sender.name;
-        entry.from = f;
-      }
-      if (msg.envelope?.subject) entry.subject = msg.envelope.subject;
-      if (msg.envelope?.date) entry.date = msg.envelope.date;
-      out.push(entry);
+      out.push(toListEntry(msg, unread));
     }
-    return out;
+    return out.reverse();
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
