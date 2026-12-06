@@ -4,6 +4,8 @@
 
 ### Fixed
 
+**The final-answer and structured-output retry calls count towards the run budget** (`core`). Both calls added their usage to the run's reported totals but never to the `TokenBudget`, so the cost stored for the daily and monthly caps, and the figure carried across a pause, undercounted any run that needed them. They now call `budget.add` like every other call.
+
 **Cut-off tool-call arguments no longer crash a run** (`core`). The OpenAI provider (chat and stream) and the Anthropic stream called `JSON.parse` on a tool call's arguments unguarded, so a reply cut off at the output limit threw a bare `SyntaxError` that ended the run and was not retried. They now give the call an empty input, as the OpenRouter provider already did, and the tool's schema check reports what is missing. No API changes.
 **OpenAI and OpenRouter streams always end with a usage chunk** (`core`). The runner reads a streamed response's stop reason from the usage chunk. A server that ignores `stream_options.include_usage` sent none, so a streamed tool call was read as `end_turn` and never ran. The providers now yield a zero-usage chunk carrying the stop reason when none arrived. No API changes.
 **A token-budget stop leaves no tool call unanswered** (`core`). When `budget.max_tokens` ended a run on a response that asked for tools, the saved session ended with those calls and no results, so the next run on the session was refused by the provider. Each call is now answered with an error result, and no further model call is made after the stop. No API changes.

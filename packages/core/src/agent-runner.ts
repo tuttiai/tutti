@@ -1251,6 +1251,7 @@ export class AgentRunner {
             : this.callProviderChat(routerScope, finalRequest, budget),
         signal));
         addUsage(totalUsage, finalResponse.usage);
+        budget?.add(finalResponse.usage.input_tokens, finalResponse.usage.output_tokens);
         messages.push({ role: "assistant", content: finalResponse.content });
         output = extractText(finalResponse.content);
       }
@@ -1297,6 +1298,7 @@ export class AgentRunner {
             signal));
 
             addUsage(totalUsage, retryResponse.usage);
+            budget?.add(retryResponse.usage.input_tokens, retryResponse.usage.output_tokens);
             messages.push({ role: "assistant", content: retryResponse.content });
 
             output = extractText(retryResponse.content);
