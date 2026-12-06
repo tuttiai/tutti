@@ -45,6 +45,7 @@ export function createFakePage(): Record<string, unknown> {
   return {
     setDefaultTimeout: vi.fn(),
     close: vi.fn(async () => undefined),
+    isClosed: vi.fn(() => false),
     goto: vi.fn(async (target: string) => {
       url = target;
     }),

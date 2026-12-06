@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { BrowserManager } from "../browser.js";
-import { pwErrorMessage } from "../utils/format.js";
+import { capText, pwErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
   selector: z.string().describe("CSS selector"),
@@ -25,11 +25,11 @@ export function createGetTextTool(browser: BrowserManager): Tool<z.infer<typeof 
           if (texts.length === 0) {
             return { content: `No elements found matching "${input.selector}"` };
           }
-          return { content: texts.join("\n") };
+          return { content: capText(texts.join("\n")) };
         }
 
         const text = await page.locator(input.selector).innerText();
-        return { content: text };
+        return { content: capText(text) };
       } catch (error) {
         return { content: pwErrorMessage(error, input.selector), is_error: true };
       }

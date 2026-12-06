@@ -5,6 +5,8 @@ import { createLogger } from "@tuttiai/core";
 import type { Tool, ToolResult } from "@tuttiai/types";
 import { assertSafeUrl } from "../utils/url-guard.js";
 import { safeFetch } from "../utils/safe-fetch.js";
+import { readBodyText } from "../utils/read-body.js";
+import { htmlToText } from "../utils/html-text.js";
 import { cacheKey, getCached, setCached, FETCH_TTL_MS } from "../cache.js";
 
 const logger = createLogger("tutti-web-fetch");
@@ -49,6 +51,9 @@ function truncate(text: string, max: number): string {
   return text.slice(0, max) + "\n\n[…truncated to ~8 000 tokens]";
 }
 
+/** Content types whose bytes are not text, so decoding them as text returns garbage. */
+const BINARY_TYPE = /^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip|x-gzip|x-tar|wasm|vnd\.|msword)/;
+
 /**
  * Detect the broad content category from a Content-Type header value.
  */
@@ -67,9 +72,12 @@ function extractArticle(html: string, url: string): { title: string; content: st
   const reader = new Readability(document, { charThreshold: 0 });
   const article = reader.parse();
 
+  // Readability finds no article on list, table or app-style pages; keep the
+  // visible text rather than returning nothing.
+  const fromArticle = article?.content ? htmlToText(`<html><body>${article.content}</body></html>`) : "";
   return {
     title: article?.title ?? new URL(url).hostname,
-    content: article?.textContent?.trim() ?? "",
+    content: fromArticle !== "" ? fromArticle : htmlToText(html),
   };
 }
 
@@ -114,7 +122,14 @@ export function createFetchUrlTool(): Tool<FetchUrlInput> {
 
         const rawCt = response.headers.get("content-type");
         const kind = classifyContentType(rawCt);
-        const body = await response.text();
+        const baseType = rawCt?.split(";")[0]?.trim().toLowerCase() ?? "";
+        if (BINARY_TYPE.test(baseType)) {
+          return {
+            content: `Cannot read ${input.url}: content type ${baseType} is binary, not text.`,
+            is_error: true,
+          };
+        }
+        const body = await readBodyText(response);
 
         let title = parsed.hostname;
         let content: string;

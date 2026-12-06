@@ -3,6 +3,7 @@ import { createLogger } from "@tuttiai/core";
 import type { Tool, ToolResult } from "@tuttiai/types";
 import { assertSafeUrl } from "../utils/url-guard.js";
 import { safeFetch } from "../utils/safe-fetch.js";
+import { readBodyText } from "../utils/read-body.js";
 import { cacheKey, getCached, setCached, FETCH_TTL_MS } from "../cache.js";
 
 const logger = createLogger("tutti-web-sitemap");
@@ -18,6 +19,19 @@ const parameters = z.object({
 
 type FetchSitemapInput = z.infer<typeof parameters>;
 
+/** Unwrap CDATA and decode the five predefined XML entities, as sitemaps escape `&` in URLs. */
+function decodeXml(raw: string): string {
+  return raw
+    .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1")
+    .replace(/&(lt|gt|quot|apos|amp);/g, (_m, name: string) => XML_ENTITIES.get(name) ?? _m)
+    .trim();
+}
+
+const XML_ENTITIES = new Map([["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["amp", "&"]]);
+
+/** Most URLs listed in one result, so a large sitemap cannot flood the model's context. */
+const MAX_LISTED_URLS = 1_000;
+
 /**
  * Extract `<loc>` entries from a sitemap XML string.
  *
@@ -26,10 +40,10 @@ type FetchSitemapInput = z.infer<typeof parameters>;
  * well-defined subset.
  */
 function extractUrls(xml: string): string[] {
-  const matches = xml.matchAll(/<loc>\s*(.*?)\s*<\/loc>/gi);
+  const matches = xml.matchAll(/<loc>\s*([\s\S]*?)\s*<\/loc>/gi);
   const urls: string[] = [];
   for (const m of matches) {
-    const href = m[1]?.trim();
+    const href = decodeXml(m[1] ?? "");
     if (href) urls.push(href);
   }
   return urls;
@@ -73,7 +87,7 @@ export function createFetchSitemapTool(): Tool<FetchSitemapInput> {
           };
         }
 
-        const body = await response.text();
+        const body = await readBodyText(response);
         const urls = extractUrls(body);
 
         if (urls.length > 0) {
@@ -98,6 +112,10 @@ function formatSitemap(urls: string[], source: string, fromCache: boolean): stri
     return "No URLs found in " + source;
   }
   const label = fromCache ? " (cached)" : "";
-  const list = urls.map((u, i) => `${i + 1}. ${u}`).join("\n");
-  return `${urls.length} URLs from ${source}${label}:\n\n${list}`;
+  const list = urls.slice(0, MAX_LISTED_URLS).map((u, i) => `${i + 1}. ${u}`).join("\n");
+  const note =
+    urls.length > MAX_LISTED_URLS
+      ? `\n\n[list truncated: showing ${MAX_LISTED_URLS} of ${urls.length} URLs]`
+      : "";
+  return `${urls.length} URLs from ${source}${label}:\n\n${list}${note}`;
 }
