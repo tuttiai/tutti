@@ -12,6 +12,13 @@ import type { GoldenCase, GoldenRun } from "./types.js";
  */
 export const DEFAULT_GOLDEN_BASE_PATH = ".tutti/golden";
 
+/**
+ * The case ids {@link JsonFileGoldenStore} accepts. An id becomes a file name
+ * under `runs/`, so anything that could name another path (a separator, a
+ * NUL, an absolute path) is refused. Generated ids are UUIDs, which match.
+ */
+export const GOLDEN_ID_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+
 const CASES_FILE = "cases.json";
 const RUNS_DIR = "runs";
 
@@ -52,6 +59,7 @@ export class JsonFileGoldenStore implements GoldenStore {
   private async doSaveCase(golden_case: GoldenCase): Promise<GoldenCase> {
     const cases = await this.readCases();
     const id = golden_case.id !== "" ? golden_case.id : randomUUID();
+    this.runsPath(id); // validates the id before anything is written
     const existing = cases.find((c) => c.id === id);
     const stored: GoldenCase = {
       ...golden_case,
@@ -139,7 +147,17 @@ export class JsonFileGoldenStore implements GoldenStore {
   }
 
   private runsPath(case_id: string): string {
-    return join(this.basePath, RUNS_DIR, `${case_id}.json`);
+    if (!GOLDEN_ID_PATTERN.test(case_id)) {
+      throw new Error(
+        `Invalid golden case id "${case_id.slice(0, 140).replace(/\0/g, "\\0")}".\n` +
+          "An id starts with a letter, digit or _, then holds only letters, digits, ., _ and -, at most 128 in all.",
+      );
+    }
+    const runsDir = join(this.basePath, RUNS_DIR);
+    const path = resolve(runsDir, `${case_id}.json`);
+    // Belt and braces: the pattern already excludes separators.
+    if (dirname(path) !== runsDir) throw new Error(`Golden case id escapes the store: ${case_id}`);
+    return path;
   }
 
   private async readCases(): Promise<GoldenCase[]> {
