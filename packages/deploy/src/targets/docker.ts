@@ -1,9 +1,8 @@
-import { mkdir, writeFile, chmod } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import { createLogger } from "@tuttiai/core";
 
 import { HEALTH_PATH_PATTERN, type DeployManifest } from "../types.js";
+import { assertSafeManifest } from "../validate.js";
+import { writeBundleFile } from "../write.js";
 
 /**
  * Default container port the bundled `@tuttiai/server` binds to. Exposed and
@@ -56,9 +55,17 @@ function safeHealthPath(manifest: DeployManifest): string {
  * does not interpolate it.
  */
 function composeEntry(key: string, value: string): string {
-  if (/^[A-Za-z0-9_./:@%+,=-]*$/.test(value)) return `      - ${key}=${value}`;
+  // A plain scalar ending in ":" reads as a mapping key, so it is quoted too.
+  if (/^[A-Za-z0-9_./:@%+,=-]*$/.test(value) && !value.endsWith(":")) {
+    return `      - ${key}=${value}`;
+  }
   const escaped = value.replace(/\$/g, "$$$$");
-  return `      - ${JSON.stringify(`${key}=${escaped}`)}`;
+  // YAML treats NEL, LS and PS as line breaks inside a quoted scalar; JSON does not escape them.
+  const quoted = JSON.stringify(`${key}=${escaped}`).replace(
+    /[\u0085\u2028\u2029]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return `      - ${quoted}`;
 }
 
 /**
@@ -69,6 +76,7 @@ function composeEntry(key: string, value: string): string {
  * (when set) caps Node's heap via `NODE_OPTIONS=--max-old-space-size=...`.
  */
 export function buildDockerfile(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const port = DEFAULT_PORT;
   const interval = manifest.healthCheck.intervalSeconds;
   const path = safeHealthPath(manifest);
@@ -142,6 +150,7 @@ function buildComposeEnv(manifest: DeployManifest): string[] {
  * not wipe it; redis runs ephemeral.
  */
 export function buildDockerCompose(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const port = DEFAULT_PORT;
   const healthPath = safeHealthPath(manifest);
   const envLines = buildComposeEnv(manifest);
@@ -208,6 +217,7 @@ export function buildDockerCompose(manifest: DeployManifest): string {
  * built image — catches a broken bundle before the push goes out.
  */
 export function buildDeployScript(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const name = manifest.name;
   return [
     "#!/usr/bin/env bash",
@@ -251,8 +261,6 @@ export async function generateDockerBundle(
   manifest: DeployManifest,
   outDir: string,
 ): Promise<void> {
-  await mkdir(outDir, { recursive: true });
-
   const files: Array<{ name: string; content: string; executable?: boolean }> = [
     { name: "Dockerfile", content: buildDockerfile(manifest) },
     { name: ".dockerignore", content: buildDockerignore() },
@@ -261,11 +269,7 @@ export async function generateDockerBundle(
   ];
 
   for (const file of files) {
-    const path = resolve(outDir, file.name);
-    await writeFile(path, file.content, "utf-8");
-    if (file.executable === true) {
-      await chmod(path, 0o755);
-    }
+    await writeBundleFile(outDir, file.name, file.content, file.executable === true ? 0o755 : undefined);
   }
 
   const summary = [
