@@ -4,6 +4,7 @@ import type { TuttiEvent, AgentResult } from "@tuttiai/types";
 import { TuttiInbox } from "../src/inbox.js";
 import type { InboxAdapter, InboxMessage, InboxMessageHandler, InboxReply } from "../src/types.js";
 import type { TuttiRuntime } from "@tuttiai/core";
+import { guarded, unguard } from "./guarded.js";
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -53,7 +54,7 @@ function makeRuntime(opts: {
       const idx = call++;
       const err = opts.errors?.[idx];
       if (err) throw err;
-      const out = opts.outputs?.[idx] ?? `reply to: ${input}`;
+      const out = opts.outputs?.[idx] ?? `reply to: ${unguard(input)}`;
       return {
         session_id: session_id ?? `sess-${idx + 1}`,
         output: out,
@@ -170,7 +171,7 @@ describe("TuttiInbox — happy path", () => {
     await inbox.start();
     await adapter.receive({ text: "ping" });
     await flush();
-    expect(mock.run).toHaveBeenCalledWith("support", "ping", undefined);
+    expect(mock.run).toHaveBeenCalledWith("support", guarded("telegram", "ping"), undefined);
     expect(adapter.send).toHaveBeenCalledWith("chat-1", { text: "pong" });
     const types = captured.map((e) => e.type);
     expect(types).toContain("inbox:message_received");
@@ -203,8 +204,8 @@ describe("TuttiInbox — happy path", () => {
     await flush();
     await adapter.receive({ text: "again", platform_user_id: "u-1" });
     await flush();
-    expect(mock.run.mock.calls[0]).toEqual(["support", "hi", undefined]);
-    expect(mock.run.mock.calls[1]).toEqual(["support", "again", "sess-1"]);
+    expect(mock.run.mock.calls[0]).toEqual(["support", guarded("telegram", "hi"), undefined]);
+    expect(mock.run.mock.calls[1]).toEqual(["support", guarded("telegram", "again"), "sess-1"]);
   });
 
   it("processes messages from the same chat serially and from different chats concurrently", async () => {
@@ -217,8 +218,8 @@ describe("TuttiInbox — happy path", () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       inFlight--;
       return {
-        session_id: sid ?? `sess-${input}`,
-        output: `out-${input}`,
+        session_id: sid ?? `sess-${unguard(input)}`,
+        output: `out-${unguard(input)}`,
         messages: [],
         turns: 1,
         usage: { input_tokens: 0, output_tokens: 0 },
@@ -239,8 +240,8 @@ describe("TuttiInbox — happy path", () => {
     expect(maxInFlight).toBeGreaterThan(1);
     // chat-A messages must have been ordered.
     const aOrder = mock.run.mock.calls
-      .filter((call) => /^[123]$/.test(String(call[1])))
-      .map((call) => String(call[1]));
+      .map((call) => unguard(String(call[1])))
+      .filter((text) => /^[123]$/.test(text));
     expect(aOrder).toEqual(["1", "2", "3"]);
   });
 });
@@ -335,7 +336,7 @@ describe("TuttiInbox — policy", () => {
       await stuck;
       return {
         session_id: sid ?? "sess-x",
-        output: input,
+        output: unguard(input),
         messages: [],
         turns: 1,
         usage: { input_tokens: 0, output_tokens: 0 },

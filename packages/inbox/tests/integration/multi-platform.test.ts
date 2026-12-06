@@ -33,6 +33,7 @@ import type { FetchLike as WhatsAppFetchLike } from "@tuttiai/whatsapp";
 import { createHmac } from "node:crypto";
 
 import { TuttiInbox } from "../../src/inbox.js";
+import { guarded, unguard } from "../guarded.js";
 import {
   TelegramInboxAdapter,
   SlackInboxAdapter,
@@ -62,7 +63,7 @@ function makeRuntime(): {
       const idx = call++;
       return {
         session_id: session_id ?? `sess-${idx + 1}`,
-        output: `agent saw: ${input}`,
+        output: `agent saw: ${unguard(input)}`,
         messages: [],
         turns: 1,
         usage: { input_tokens: 0, output_tokens: 0 },
@@ -361,7 +362,13 @@ describe("multi-platform inbox", () => {
     // All three runs reached the agent.
     expect(run).toHaveBeenCalledTimes(3);
     const inputs = run.mock.calls.map((call) => call[1]);
-    expect(inputs.sort()).toEqual(["hi from discord", "hi from slack", "hi from tg"]);
+    expect(inputs.sort()).toEqual(
+      [
+        guarded("discord", "hi from discord"),
+        guarded("slack", "hi from slack"),
+        guarded("telegram", "hi from tg"),
+      ].sort(),
+    );
 
     // Each reply went out through the right adapter.
     expect(tgBot.telegram.sendMessage).toHaveBeenCalledTimes(1);
@@ -429,7 +436,7 @@ describe("multi-platform inbox", () => {
     await flush(5);
 
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]).toEqual(["support", "first from telegram", undefined]);
+    expect(run.mock.calls[0]).toEqual(["support", guarded("telegram", "first from telegram"), undefined]);
 
     // The runtime stub's first call returned session_id "sess-1". The
     // inbox should have bound it to identityKey("telegram", "5").
@@ -457,7 +464,7 @@ describe("multi-platform inbox", () => {
     await flush(5);
 
     expect(run).toHaveBeenCalledTimes(2);
-    expect(run.mock.calls[1]).toEqual(["support", "now from slack", "sess-1"]);
+    expect(run.mock.calls[1]).toEqual(["support", guarded("slack", "now from slack"), "sess-1"]);
 
     await inbox.stop();
   });
@@ -635,12 +642,14 @@ describe("multi-platform inbox", () => {
       // All four runs reached the agent.
       expect(run).toHaveBeenCalledTimes(4);
       const inputs = run.mock.calls.map((call) => call[1] as string).sort();
-      expect(inputs).toEqual([
-        "hi from discord",
-        "hi from slack",
-        "hi from tg",
-        "hi from whatsapp",
-      ]);
+      expect(inputs).toEqual(
+        [
+          guarded("discord", "hi from discord"),
+          guarded("slack", "hi from slack"),
+          guarded("telegram", "hi from tg"),
+          guarded("whatsapp", "hi from whatsapp"),
+        ].sort(),
+      );
 
       // Each reply went out through the right adapter.
       expect(tgBot.telegram.sendMessage).toHaveBeenCalledTimes(1);
