@@ -68,6 +68,13 @@ export interface RunCostStore {
   list(query?: RunCostQuery): Promise<RunCostRecord[]>;
 }
 
+/** Default cap on records held by {@link InMemoryRunCostStore}. */
+export const DEFAULT_MAX_RUN_COST_RECORDS = 100_000;
+
+function isUsableAmount(n: number): boolean {
+  return Number.isFinite(n) && n >= 0;
+}
+
 /**
  * Zero-config in-memory backend. Suitable for development, tests, and
  * single-process deployments where losing history on restart is
@@ -76,11 +83,46 @@ export interface RunCostStore {
  */
 export class InMemoryRunCostStore implements RunCostStore {
   private readonly records: RunCostRecord[] = [];
+  private readonly maxRecords: number;
 
+  /**
+   * @param options.max_records - Most records kept. When exceeded, the oldest
+   *   recorded runs are dropped, so a long-lived process cannot grow without
+   *   bound; totals for the days those runs fall in then read low. Defaults
+   *   to {@link DEFAULT_MAX_RUN_COST_RECORDS}.
+   * @throws {Error} When `max_records` is not a positive integer.
+   */
+  constructor(options: { max_records?: number } = {}) {
+    const requested = options.max_records ?? DEFAULT_MAX_RUN_COST_RECORDS;
+    if (!Number.isInteger(requested) || requested < 1) {
+      throw new Error(
+        `InMemoryRunCostStore: max_records must be a positive integer, got ${String(requested)}`,
+      );
+    }
+    this.maxRecords = requested;
+  }
+
+  /**
+   * Store one run's cost.
+   *
+   * @returns A promise that rejects when `cost_usd` or `total_tokens` is not
+   *   a finite, non-negative number: one NaN would otherwise turn every later
+   *   daily and monthly total into NaN, and the budget check with it.
+   */
   record(r: RunCostRecord): Promise<void> {
+    if (!isUsableAmount(r.cost_usd) || !isUsableAmount(r.total_tokens)) {
+      return Promise.reject(
+        new Error(
+          `InMemoryRunCostStore: cost_usd and total_tokens must be finite and not negative, got ${String(r.cost_usd)} and ${String(r.total_tokens)} for run ${r.run_id}`,
+        ),
+      );
+    }
     // Defensive copy — caller mutating `started_at` after the call
     // shouldn't shift our bucketing.
     this.records.push({ ...r, started_at: new Date(r.started_at) });
+    if (this.records.length > this.maxRecords) {
+      this.records.splice(0, this.records.length - this.maxRecords);
+    }
     return Promise.resolve();
   }
 

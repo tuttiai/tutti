@@ -1,5 +1,6 @@
 import type { AttributeValue, Attributes } from "@opentelemetry/api";
 
+import { truncate } from "../redact.js";
 import type { TuttiSpan, TuttiSpanAttributes } from "../types.js";
 
 /** The span name and attributes an exporter sends for one {@link TuttiSpan}. */
@@ -20,15 +21,14 @@ export type SpanNamingStrategy = (span: TuttiSpan) => ExportedSpanNaming;
 /** Serialise an arbitrary attribute value to something OTel will accept. */
 export function toAttributeValue(v: unknown): AttributeValue | undefined {
   if (v === null || v === undefined) return undefined;
-  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-    return v;
-  }
+  if (typeof v === "string") return truncate(v);
+  if (typeof v === "number" || typeof v === "boolean") return v;
   // Arrays of primitives are accepted; everything else gets stringified.
-  if (Array.isArray(v) && v.every((x): x is string => typeof x === "string")) return v;
+  if (Array.isArray(v) && v.every((x): x is string => typeof x === "string")) return v.map((x) => truncate(x));
   if (Array.isArray(v) && v.every((x): x is number => typeof x === "number")) return v;
   if (Array.isArray(v) && v.every((x): x is boolean => typeof x === "boolean")) return v;
   try {
-    return JSON.stringify(v);
+    return truncate(JSON.stringify(v));
   } catch {
     // Fallback when JSON.stringify throws (circular refs, BigInts); avoid
     // the default "[object Object]" from String(v), which the linter, and
