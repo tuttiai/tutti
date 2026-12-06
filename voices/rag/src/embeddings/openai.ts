@@ -3,8 +3,10 @@ import {
   EmbeddingRequestError,
   batch,
   normalize,
+  fetchWithTimeout,
   withRetry,
 } from "./utils.js";
+import { redactKey } from "../utils/redact.js";
 
 const DEFAULT_MODEL = "text-embedding-3-small";
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -58,7 +60,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
   }
 
   private async embedBatch(inputs: string[]): Promise<number[][]> {
-    const response = await fetch(this.baseUrl + "/embeddings", {
+    const response = await fetchWithTimeout(this.baseUrl + "/embeddings", {
       method: "POST",
       headers: {
         authorization: "Bearer " + this.apiKey,
@@ -70,7 +72,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
     if (!response.ok) {
       const body = await safeText(response);
       throw new EmbeddingRequestError(
-        "OpenAI embeddings request failed: " + body.slice(0, 200),
+        "OpenAI embeddings request failed: " + redactKey(body.slice(0, 200), this.apiKey),
         response.status,
       );
     }

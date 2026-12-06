@@ -215,13 +215,16 @@ export class SearchEngine {
       .map(([chunk_id, score]) => {
         const canonical = byId.get(chunk_id);
         if (canonical) return { ...canonical, score };
-        // Keyword-only hit — we don't have the full chunk record locally.
-        // Surface what we know; callers can hydrate via the store if needed.
+        // Keyword-only hit: the vector store was not asked for it, so the
+        // keyword index supplies the text and the source.
+        const doc = this.keyword.get(chunk_id);
+        const sourceId = doc?.metadata?.source_id;
         return {
           chunk_id,
-          source_id: "",
-          content: "",
+          source_id: typeof sourceId === "string" ? sourceId : "",
+          content: doc?.text ?? "",
           score,
+          ...(doc?.metadata !== undefined ? { metadata: doc.metadata } : {}),
         };
       });
 

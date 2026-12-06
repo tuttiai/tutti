@@ -45,8 +45,14 @@ function chunkFixed(
   const tokens = text.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
 
-  const clampedSize = Math.max(1, Math.floor(size));
-  const clampedOverlap = Math.min(MAX_OVERLAP_RATIO, Math.max(0, overlapRatio));
+  // NaN would make `step` NaN, ending the loop after one window (or none) and
+  // silently dropping the rest of the document.
+  const clampedSize = Number.isNaN(size)
+    ? DEFAULT_CHUNK_SIZE
+    : Math.min(tokens.length, Math.max(1, Math.floor(size)));
+  const clampedOverlap = Number.isNaN(overlapRatio)
+    ? DEFAULT_OVERLAP_RATIO
+    : Math.min(MAX_OVERLAP_RATIO, Math.max(0, overlapRatio));
   const overlapTokens = Math.floor(clampedSize * clampedOverlap);
   const step = Math.max(1, clampedSize - overlapTokens);
 

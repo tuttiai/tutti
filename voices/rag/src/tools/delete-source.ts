@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { RagContext } from "../tool-context.js";
+import { toolError } from "../utils/redact.js";
 
 const parameters = z.object({
   source_id: z
@@ -35,12 +36,7 @@ export function createDeleteSourceTool(
           }),
         };
       } catch (err) {
-        return {
-          content:
-            "delete_source failed: " +
-            (err instanceof Error ? err.message : String(err)),
-          is_error: true,
-        };
+        return toolError("delete_source failed: " + (err instanceof Error ? err.message : String(err)));
       }
     },
   };
