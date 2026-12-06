@@ -100,3 +100,23 @@ describe("install_package accepted names", () => {
     expect(cmd.endsWith(`" ${name}`)).toBe(true);
   });
 });
+
+describe.each(MANAGERS)("install_package refuses remote and local sources (%s)", (manager) => {
+  // npm reads `owner/repo` as a GitHub install and `./dir` as a local folder;
+  // pip reads any name with a slash as a path. None of them is a registry name.
+  it.each(["owner/repo", "evil/payload", "./local", ".", ".hidden", "dir/pkg"])(
+    "rejects %s as a source that is not a registry name",
+    async (name) => {
+      const result = await install(name, manager);
+      expect(result.is_error).toBe(true);
+      expect(result.content.startsWith(`Invalid package name "${name}": `)).toBe(true);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a version that is a repository path", async () => {
+    const result = await install("pkg@owner/repo", manager);
+    expect(result.is_error).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+  });
+});

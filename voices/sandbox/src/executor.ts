@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 
 import { childEnv } from "./utils/child-env.js";
+import { boundedCollector, killTree, OWN_GROUP } from "./utils/process-group.js";
 import { stripAnsi, truncateOutput, redactPaths } from "./utils/sanitize.js";
 
 /**
@@ -102,6 +103,16 @@ async function buildCommand(
   }
 }
 
+/** Append why the process was stopped, if it was. */
+function killNote(stderr: string, timedOut: boolean, overflowed: boolean, timeoutMs: number): string {
+  const note = timedOut
+    ? `Process killed after ${timeoutMs}ms timeout`
+    : overflowed
+      ? "Process killed: output limit exceeded"
+      : "";
+  return note ? stderr + (stderr ? "\n" : "") + note : stderr;
+}
+
 /**
  * Execute a code snippet in a sandboxed child process.
  *
@@ -124,33 +135,36 @@ export async function execute(
   const start = Date.now();
 
   return new Promise<ExecResult>((resolve) => {
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
     let killed = false;
-
+    let overflowed = false;
     const child = spawn(cmd, args, {
       cwd,
       env: childEnv(options.env),
       stdio: ["ignore", "pipe", "pipe"],
-      detached: false,
-      timeout: 0, // we handle timeout ourselves
+      detached: OWN_GROUP, // own process group, so a timeout can kill the whole tree
+      timeout: 0,
     });
 
-    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+    // A process that prints forever would otherwise fill memory before the timeout.
+    const stop = (): void => {
+      overflowed = true;
+      killTree(child);
+    };
+    const out = boundedCollector(stop);
+    const err = boundedCollector(stop);
+    child.stdout.on("data", out.push);
+    child.stderr.on("data", err.push);
 
     const timer = setTimeout(() => {
       killed = true;
-      // Kill the process. On POSIX this sends SIGKILL; on Windows it
-      // uses TerminateProcess.
-      child.kill("SIGKILL");
+      killTree(child);
     }, timeoutMs);
 
     child.on("close", (exitCode) => {
       clearTimeout(timer);
 
-      const rawStdout = stripAnsi(Buffer.concat(stdoutChunks).toString("utf-8"));
-      const rawStderr = stripAnsi(Buffer.concat(stderrChunks).toString("utf-8"));
+      const rawStdout = stripAnsi(Buffer.concat(out.chunks).toString("utf-8"));
+      const rawStderr = stripAnsi(Buffer.concat(err.chunks).toString("utf-8"));
 
       const [stdout, stdoutTrunc] = truncateOutput(rawStdout);
       const [stderr, stderrTrunc] = truncateOutput(rawStderr);
@@ -158,17 +172,14 @@ export async function execute(
       const safeStdout = redactPaths(stdout, cwd);
       const safeStderr = redactPaths(stderr, cwd);
 
-      // Clean up temp file asynchronously — don't block the result.
       if (tempFile) void unlink(tempFile).catch(() => {});
 
       resolve({
         stdout: safeStdout,
-        stderr: killed
-          ? safeStderr + (safeStderr ? "\n" : "") + `Process killed after ${timeoutMs}ms timeout`
-          : safeStderr,
-        exit_code: killed ? 137 : (exitCode ?? 1),
+        stderr: killNote(safeStderr, killed, overflowed, timeoutMs),
+        exit_code: killed || overflowed ? 137 : (exitCode ?? 1),
         duration_ms: Date.now() - start,
-        truncated: stdoutTrunc || stderrTrunc,
+        truncated: stdoutTrunc || stderrTrunc || overflowed,
       });
     });
 
