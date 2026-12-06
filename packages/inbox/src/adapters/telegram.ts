@@ -107,6 +107,8 @@ export class TelegramInboxAdapter implements InboxAdapter {
 function telegramContextToMessage(ctx: TelegramTextContextLike): InboxMessage | null {
   const from = ctx.message.from;
   if (!from) return null;
+  // Loop guard: never answer another bot, or two bots reply to each other forever.
+  if (from.is_bot === true) return null;
   return {
     platform: "telegram",
     platform_user_id: String(from.id),
