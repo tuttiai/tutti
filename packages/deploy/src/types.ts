@@ -112,11 +112,23 @@ const ScaleSchema = z
     },
   );
 
+/**
+ * Characters allowed in a health check path, which may carry a query string.
+ * Generators single-quote or JSON-encode the URL, so everything a URL path and
+ * query legitimately use is accepted. Refused are what cannot be quoted
+ * safely: whitespace, control characters, quotes, backslash, backtick and `$`.
+ */
+export const HEALTH_PATH_PATTERN = /^\/[A-Za-z0-9\-._~%?&=+:@!,*;()[\]#/]*$/;
+
 const HealthCheckSchema = z
   .object({
     path: z
       .string()
       .startsWith("/", "healthCheck.path must start with '/'")
+      .regex(
+        HEALTH_PATH_PATTERN,
+        "healthCheck.path may only contain URL path and query characters (no spaces, quotes, backslash, backtick or $)",
+      )
       .default("/health"),
     intervalSeconds: z
       .number()
