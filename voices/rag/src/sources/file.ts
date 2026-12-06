@@ -1,5 +1,7 @@
-import { readFile, realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, resolve, sep } from "node:path";
+
+import { assertFileSize } from "../utils/limits.js";
 
 /** Result returned by every source loader. */
 export interface LoadedSource {
@@ -37,13 +39,14 @@ function refuseSystemTree(path: string): void {
  * checked after symlinks are followed, so a link pointing into `/proc` is
  * refused like the path itself.
  *
- * @throws {Error} When the path is, or resolves into, `/proc`, `/sys` or `/dev`.
+ * @throws {Error} When the path is, or resolves into, `/proc`, `/sys` or `/dev`, or the file is over the document size cap.
  */
 export async function loadFromFile(path: string): Promise<LoadedSource> {
   const resolved = resolve(path);
   refuseSystemTree(resolved);
   const real = await realpath(resolved);
   refuseSystemTree(real);
+  assertFileSize((await stat(real)).size);
   const buffer = await readFile(real);
   return { buffer, filename: basename(resolved) };
 }

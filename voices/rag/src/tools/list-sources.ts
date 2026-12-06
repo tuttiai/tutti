@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { RagContext } from "../tool-context.js";
+import { toolError } from "../utils/redact.js";
 
 const parameters = z.object({});
 
@@ -37,12 +38,7 @@ export function createListSourcesTool(
         });
         return { content: JSON.stringify(formatted) };
       } catch (err) {
-        return {
-          content:
-            "list_sources failed: " +
-            (err instanceof Error ? err.message : String(err)),
-          is_error: true,
-        };
+        return toolError("list_sources failed: " + (err instanceof Error ? err.message : String(err)));
       }
     },
   };

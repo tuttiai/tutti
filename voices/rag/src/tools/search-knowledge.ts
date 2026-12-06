@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { RagContext } from "../tool-context.js";
+import { toolError } from "../utils/redact.js";
 
 const parameters = z.object({
   query: z.string().min(1).describe("Natural-language search query"),
@@ -68,12 +69,7 @@ export function createSearchKnowledgeTool(
 
         return { content: JSON.stringify(formatted) };
       } catch (err) {
-        return {
-          content:
-            "search_knowledge failed: " +
-            (err instanceof Error ? err.message : String(err)),
-          is_error: true,
-        };
+        return toolError("search_knowledge failed: " + (err instanceof Error ? err.message : String(err)));
       }
     },
   };
