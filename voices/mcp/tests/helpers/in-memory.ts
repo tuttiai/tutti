@@ -15,8 +15,8 @@ export const toolContext: ToolContext = { session_id: "session-1", agent_name: "
 export class InMemoryMcpVoice extends McpVoice {
   readonly sent: string[] = [];
 
-  constructor(private readonly mcpServer: McpServer) {
-    super({ server: "in-memory", name: "mcp-test" });
+  constructor(private readonly mcpServer: McpServer, env?: Record<string, string>) {
+    super({ server: "in-memory", name: "mcp-test", ...(env ? { env } : {}) });
   }
 
   protected override createTransport(): Transport {
