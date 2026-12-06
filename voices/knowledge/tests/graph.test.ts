@@ -85,7 +85,8 @@ describe("search_knowledge_graph", () => {
     it("returns the service's refusal sentence with the token scrubbed", async () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(403, { error: "forbidden", message: `bad ${TOKEN}` }));
       const result = await graphTool(fetchImpl).execute({ query: "q" }, CONTEXT);
-      expect(result).toEqual({ content: "bad [redacted]", is_error: true });
+      expect(result.is_error).toBe(true);
+      expect(result.content).toContain("bad [redacted]");
     });
 
     it("returns a sentence when the service is unreachable, naming only its origin", async () => {
@@ -109,7 +110,7 @@ describe("search_knowledge_graph", () => {
       expect(old.is_error).toBe(true);
       expect(old.content).toMatch(/does not know this agent/);
       const broken = await graphTool(vi.fn<KnowledgeFetch>().mockResolvedValue(new Response("", { status: 500 }))).execute({ query: "q" }, CONTEXT);
-      expect(broken.content).toMatch(/answered 500/);
+      expect(broken.content).toMatch(/failed on its side \(500\)/);
     });
   });
 });

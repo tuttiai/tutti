@@ -1,13 +1,14 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 
+import { FACTS_LIMIT, clip } from "../cap.js";
 import type { KnowledgeClient } from "../client.js";
 
 const DEFAULT_LIMIT = 8;
 
 const parameters = z
   .object({
-    query: z.string().min(1).max(2_000).describe("The person, company, project or topic to look up, in plain words."),
+    query: z.string().trim().min(1).max(2_000).describe("The person, company, project or topic to look up, in plain words."),
     limit: z.number().int().min(1).max(20).optional().describe("How many entities to return."),
   })
   .strict();
@@ -38,7 +39,13 @@ export function createSearchKnowledgeGraphTool(client: KnowledgeClient): Tool<z.
       if (answer.data.entities.length === 0) {
         return { content: `The graph knows nothing accepted about "${input.query}". Try other words, or search the knowledge bases.` };
       }
-      return { content: JSON.stringify({ notice: NOTICE, ...answer.data }) };
+      const entities = answer.data.entities.map((entity) => ({
+        ...entity,
+        name: clip(entity.name, 300),
+        summary: entity.summary === null ? null : clip(entity.summary),
+        facts: entity.facts.slice(0, FACTS_LIMIT).map((fact) => ({ ...fact, text: clip(fact.text) })),
+      }));
+      return { content: JSON.stringify({ notice: NOTICE, ...answer.data, entities }) };
     },
   };
 }
