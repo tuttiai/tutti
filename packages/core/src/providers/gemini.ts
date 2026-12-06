@@ -1,8 +1,6 @@
 import {
   GoogleGenerativeAI,
-  type Content,
   type FunctionDeclaration,
-  type Part,
   SchemaType,
 } from "@google/generative-ai";
 import type {
@@ -15,6 +13,7 @@ import type {
 import { SecretsManager } from "../secrets.js";
 import { ProviderError, AuthenticationError } from "../errors.js";
 import { throwIfAborted } from "../run-abort.js";
+import { newGeminiToolCallId, toGeminiContents } from "./gemini-messages.js";
 import type { GeminiUsage } from "./gemini-result.js";
 import { toGeminiStopReason, toGeminiUsage } from "./gemini-result.js";
 import { mapProviderError } from "./provider-errors.js";
@@ -68,53 +67,7 @@ export class GeminiProvider implements LLMProvider {
       tools: tools.length > 0 ? tools : undefined,
     });
 
-    // Map messages to Gemini contents
-    const contents: Content[] = [];
-
-    for (const msg of request.messages) {
-      if (msg.role === "user") {
-        if (typeof msg.content === "string") {
-          contents.push({ role: "user", parts: [{ text: msg.content }] });
-        } else {
-          // Tool results
-          const parts: Part[] = [];
-          for (const block of msg.content) {
-            if (block.type === "tool_result") {
-              parts.push({
-                functionResponse: {
-                  name: block.tool_use_id, // Gemini uses the function name, but we store id
-                  response: { content: block.content },
-                },
-              });
-            }
-          }
-          if (parts.length > 0) {
-            contents.push({ role: "user", parts });
-          }
-        }
-      } else if (msg.role === "assistant") {
-        if (typeof msg.content === "string") {
-          contents.push({ role: "model", parts: [{ text: msg.content }] });
-        } else {
-          const parts: Part[] = [];
-          for (const block of msg.content) {
-            if (block.type === "text") {
-              parts.push({ text: block.text });
-            } else if (block.type === "tool_use") {
-              parts.push({
-                functionCall: {
-                  name: block.name,
-                  args: block.input as Record<string, unknown>,
-                },
-              });
-            }
-          }
-          if (parts.length > 0) {
-            contents.push({ role: "model", parts });
-          }
-        }
-      }
-    }
+    const contents = toGeminiContents(request.messages);
 
     let result;
     try {
@@ -154,7 +107,7 @@ export class GeminiProvider implements LLMProvider {
         hasToolCalls = true;
         content.push({
           type: "tool_use",
-          id: part.functionCall.name, // Gemini doesn't have call IDs — use name
+          id: newGeminiToolCallId(), // Gemini sends no call ids; the name repeats across parallel calls
           name: part.functionCall.name,
           input: part.functionCall.args ?? {},
         });
@@ -189,33 +142,7 @@ export class GeminiProvider implements LLMProvider {
       tools: tools.length > 0 ? tools : undefined,
     });
 
-    const contents: Content[] = [];
-    for (const msg of request.messages) {
-      if (msg.role === "user") {
-        if (typeof msg.content === "string") {
-          contents.push({ role: "user", parts: [{ text: msg.content }] });
-        } else {
-          const parts: Part[] = [];
-          for (const block of msg.content) {
-            if (block.type === "tool_result") {
-              parts.push({ functionResponse: { name: block.tool_use_id, response: { content: block.content } } });
-            }
-          }
-          if (parts.length > 0) contents.push({ role: "user", parts });
-        }
-      } else if (msg.role === "assistant") {
-        if (typeof msg.content === "string") {
-          contents.push({ role: "model", parts: [{ text: msg.content }] });
-        } else {
-          const parts: Part[] = [];
-          for (const block of msg.content) {
-            if (block.type === "text") parts.push({ text: block.text });
-            else if (block.type === "tool_use") parts.push({ functionCall: { name: block.name, args: block.input as Record<string, unknown> } });
-          }
-          if (parts.length > 0) contents.push({ role: "model", parts });
-        }
-      }
-    }
+    const contents = toGeminiContents(request.messages);
 
     let result;
     try {
@@ -248,7 +175,7 @@ export class GeminiProvider implements LLMProvider {
             hasToolCalls = true;
             yield {
               type: "tool_use",
-              tool: { id: part.functionCall.name, name: part.functionCall.name, input: part.functionCall.args ?? {} },
+              tool: { id: newGeminiToolCallId(), name: part.functionCall.name, input: part.functionCall.args ?? {} },
             };
           }
         }

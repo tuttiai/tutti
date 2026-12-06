@@ -58,6 +58,8 @@ export class SmartProvider implements LLMProvider {
   public config: SmartProviderConfig;
   private classifier: Classifier;
   private lastDecision?: RoutingDecision;
+  /** Each call's own decision, keyed by the request object the caller passed in. */
+  private readonly decisions = new WeakMap<ChatRequest, RoutingDecision>();
 
   constructor(config: SmartProviderConfig) {
     assertValidConfig(config);
@@ -65,9 +67,32 @@ export class SmartProvider implements LLMProvider {
     this.classifier = this.buildClassifier();
   }
 
-  /** Last routing decision — useful for tests, EventBus emission, and OTel spans. */
+  /**
+   * The most recent routing decision made by any call on this instance.
+   *
+   * Calls that run concurrently through one provider overwrite each other here,
+   * so under concurrency this may be another call's decision. Use
+   * {@link getDecisionFor} to read the decision of one specific call.
+   */
   getLastDecision(): RoutingDecision | undefined {
     return this.lastDecision;
+  }
+
+  /**
+   * The routing decision made for one call, however many other calls ran at
+   * the same time. After a fallback it is the fallback's decision.
+   *
+   * @param request - The same request object that was passed to `chat` or `stream`.
+   * @returns The call's decision, or `undefined` if no call used that object.
+   */
+  getDecisionFor(request: ChatRequest): RoutingDecision | undefined {
+    return this.decisions.get(request);
+  }
+
+  private publishDecision(request: ChatRequest, decision: RoutingDecision): void {
+    this.decisions.set(request, decision);
+    this.lastDecision = decision;
+    safeNotify(() => this.config.on_decision?.(decision));
   }
 
   /** Classify without running the call. Used by AgentRunner for budget previews. */
@@ -88,9 +113,7 @@ export class SmartProvider implements LLMProvider {
   /** Pick a tier, dispatch the chat call, and emit decision/fallback events. */
   async chat(request: ChatRequest, override?: ChatOverride): Promise<ChatResponse> {
     const { chosen, reason } = await this.resolveTier(request, override);
-    const decision = this.recordDecision(chosen, request, reason);
-    this.lastDecision = decision;
-    safeNotify(() => this.config.on_decision?.(decision));
+    this.publishDecision(request, this.recordDecision(chosen, request, reason));
 
     try {
       return await chosen.provider.chat({ ...request, model: chosen.model });
@@ -107,9 +130,7 @@ export class SmartProvider implements LLMProvider {
             error: errorMsg,
           }),
         );
-        this.lastDecision = this.recordDecision(fallback, request, `fallback after error: ${errorMsg}`);
-        const fellBack = this.lastDecision;
-        safeNotify(() => this.config.on_decision?.(fellBack));
+        this.publishDecision(request, this.recordDecision(fallback, request, `fallback after error: ${errorMsg}`));
         return await fallback.provider.chat({ ...request, model: fallback.model });
       }
       throw err;
@@ -124,9 +145,7 @@ export class SmartProvider implements LLMProvider {
    */
   async *stream(request: ChatRequest, override?: ChatOverride): AsyncGenerator<StreamChunk> {
     const { chosen, reason } = await this.resolveTier(request, override);
-    const decision = this.recordDecision(chosen, request, reason);
-    this.lastDecision = decision;
-    safeNotify(() => this.config.on_decision?.(decision));
+    this.publishDecision(request, this.recordDecision(chosen, request, reason));
     yield* chosen.provider.stream({ ...request, model: chosen.model });
   }
 
