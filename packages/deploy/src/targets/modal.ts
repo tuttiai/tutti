@@ -1,9 +1,10 @@
-import { mkdir, writeFile, chmod, copyFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 
 import { createLogger } from "@tuttiai/core";
 
 import type { DeployManifest } from "../types.js";
+import { assertSafeManifest } from "../validate.js";
+import { writeBundleFile } from "../write.js";
 
 /** Port the Tutti Node server binds to inside the Modal container. */
 const DEFAULT_PORT = 3000;
@@ -49,21 +50,21 @@ function modalSecretName(envVarName: string): string {
 }
 
 /**
- * Quote a string for a Python literal. The schema already restricts env-var
- * names and deploy names to ASCII, so this just escapes backslashes and
- * single quotes — enough for the only strings we emit (names, paths, env
- * values).
+ * Quote a string as a single-quoted Python literal. Backslash and single
+ * quote are escaped, and every other control character (including NUL, which
+ * Python refuses in source) becomes a `\xNN` escape, so env values stay data.
  */
 function quotePy(s: string): string {
-  return (
-    "'" +
-    s
-      .replace(/\\/g, "\\\\")
-      .replace(/'/g, "\\'")
-      .replace(/\n/g, "\\n")
-      .replace(/\r/g, "\\r") +
-    "'"
-  );
+  const short = new Map<string, string>(Object.entries({ "\\": "\\\\", "'": "\\'", "\n": "\\n", "\r": "\\r" }));
+  let out = "";
+  for (const ch of s) {
+    const code = ch.charCodeAt(0);
+    const known = short.get(ch);
+    if (known !== undefined) out += known;
+    else if (code < 0x20 || code === 0x7f) out += `\\x${code.toString(16).padStart(2, "0")}`;
+    else out += ch;
+  }
+  return `'${out}'`;
 }
 
 /** Emit `NAME = modal.Secret.from_name('tutti-name')` lines for every secret. */
@@ -112,6 +113,7 @@ function buildEnvDict(env: Record<string, string>): string {
  * await writeFile("modal_app.py", py, "utf-8");
  */
 export function buildModalApp(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const memoryMb = memoryToMb(manifest.scale.memory);
   const secretsDecl = buildSecretDeclarations(manifest.secrets);
   const secretsRef = buildSecretRefs(manifest.secrets);
@@ -159,6 +161,7 @@ export function buildModalApp(manifest: DeployManifest): string {
  * which secrets need provisioning in Modal before `modal deploy`.
  */
 export function buildModalEnvExample(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const lines: string[] = [
     "# Secrets required by this Modal deployment.",
     "# Provision each one with `modal secret create` before running deploy.sh.",
@@ -177,6 +180,7 @@ export function buildModalEnvExample(manifest: DeployManifest): string {
  * to the bundle output dir; users run it from there.
  */
 export function buildModalDeployScript(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const lines: string[] = [
     "#!/usr/bin/env bash",
     "set -euo pipefail",
@@ -220,17 +224,15 @@ export async function generateModalBundle(
   scoreFilePath: string,
   outDir: string,
 ): Promise<void> {
-  await mkdir(outDir, { recursive: true });
-  const modalAppPath = resolve(outDir, "modal_app.py");
-  const scoreDestPath = resolve(outDir, "tutti.score.ts");
-  const envExamplePath = resolve(outDir, ".env.modal.example");
-  const deployScriptPath = resolve(outDir, "deploy.sh");
+  const modalApp = buildModalApp(manifest);
+  const envExample = buildModalEnvExample(manifest);
+  const deployScript = buildModalDeployScript(manifest);
+  const score = await readFile(scoreFilePath);
 
-  await writeFile(modalAppPath, buildModalApp(manifest), "utf-8");
-  await copyFile(scoreFilePath, scoreDestPath);
-  await writeFile(envExamplePath, buildModalEnvExample(manifest), "utf-8");
-  await writeFile(deployScriptPath, buildModalDeployScript(manifest), "utf-8");
-  await chmod(deployScriptPath, 0o755);
+  await writeBundleFile(outDir, "modal_app.py", modalApp);
+  await writeBundleFile(outDir, "tutti.score.ts", score);
+  await writeBundleFile(outDir, ".env.modal.example", envExample);
+  await writeBundleFile(outDir, "deploy.sh", deployScript, 0o755);
 
   log.info(
     `Generated Modal bundle for "${manifest.name}" at ${outDir}:\n` +
