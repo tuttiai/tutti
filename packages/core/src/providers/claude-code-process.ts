@@ -7,6 +7,23 @@ import { claudeCodeEnv } from "./claude-code-env.js";
 const MAX_STDOUT_BYTES = 32 * 1024 * 1024;
 /** Most stderr kept. Only the start is used, for an error message. */
 const MAX_STDERR_BYTES = 1024 * 1024;
+/**
+ * Children started in their own process group that have not finished. A
+ * detached child no longer shares the terminal's foreground group, so Ctrl+C
+ * would leave it running; the single "exit" listener below kills these.
+ */
+const liveChildren = new Set<ChildProcess>();
+let exitHookInstalled = false;
+
+function installExitHook(): void {
+  if (exitHookInstalled) return;
+  exitHookInstalled = true;
+  // "exit" only: a SIGINT or SIGTERM listener would change the host's default signal behaviour.
+  process.on("exit", () => {
+    for (const child of liveChildren) killTree(child);
+  });
+}
+
 /** How long to wait for "close" after a kill before giving up on the pipes. */
 const KILL_GRACE_MS = 2_000;
 
@@ -77,6 +94,8 @@ export function runClaudeCode(
       // Always set: a spawn without `env` would pass the whole server environment.
       env: claudeCodeEnv(invocation.env),
     });
+    liveChildren.add(child);
+    installExitHook();
     const out = new Capped(MAX_STDOUT_BYTES);
     const err = new Capped(MAX_STDERR_BYTES);
     let timed_out = false;
@@ -99,6 +118,7 @@ export function runClaudeCode(
     const finish = (extra: Partial<ClaudeCodeRunResult>): void => {
       if (done) return;
       done = true;
+      liveChildren.delete(child);
       clearTimeout(timer);
       clearTimeout(grace);
       signal?.removeEventListener("abort", onAbort);

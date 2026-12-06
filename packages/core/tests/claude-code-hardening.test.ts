@@ -168,3 +168,41 @@ describe("session id validation", () => {
     expect(sessions.take(next)?.session_id).toBe("11111111-2222-3333-4444-555555555555");
   });
 });
+
+describe("runClaudeCode exit hook", () => {
+  beforeEach(() => {
+    spawn.mockReset();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("kills every live group when the process exits, and only those", async () => {
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+    const a = fakeChild(5001);
+    const b = fakeChild(5002);
+    const c = fakeChild(5003);
+    const runs = [runClaudeCode(base), runClaudeCode(base), runClaudeCode(base)];
+    c.emit("close", 0);
+    process.emit("exit", 0);
+    expect(kill).toHaveBeenCalledWith(-5001, "SIGKILL");
+    expect(kill).toHaveBeenCalledWith(-5002, "SIGKILL");
+    expect(kill).not.toHaveBeenCalledWith(-5003, "SIGKILL");
+    a.emit("close", null);
+    b.emit("close", null);
+    await Promise.all(runs);
+  });
+
+  it("registers one exit listener however many children are spawned", async () => {
+    const before = process.listenerCount("exit");
+    const children = [fakeChild(5101), fakeChild(5102), fakeChild(5103)];
+    const runs = children.map(() => runClaudeCode(base));
+    expect(process.listenerCount("exit") - before).toBeLessThanOrEqual(1);
+    const mid = process.listenerCount("exit");
+    const more = fakeChild(5104);
+    const run = runClaudeCode(base);
+    expect(process.listenerCount("exit")).toBe(mid);
+    for (const child of [...children, more]) child.emit("close", 0);
+    await Promise.all([...runs, run]);
+  });
+});
