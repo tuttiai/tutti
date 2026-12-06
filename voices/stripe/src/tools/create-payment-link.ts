@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { metadataSchema } from "../utils/schemas.js";
 import { modeBadge, stripeErrorMessage } from "../utils/format.js";
 
@@ -41,7 +41,7 @@ export function createCreatePaymentLinkTool(client: StripeClient): Tool<z.infer<
         if (input.metadata) params.metadata = input.metadata;
         const link = await c.paymentLinks.create(params, idempotencyOptions("create_payment_link", params, input.idempotency_key));
         return {
-          content: `Created payment link ${link.id}${modeBadge(link.livemode)}\n${link.url}`,
+          content: withReplayNotice(`Created payment link ${link.id}${modeBadge(link.livemode)}\n${link.url}`, link),
         };
       } catch (error) {
         return { content: stripeErrorMessage(error, "create_payment_link"), is_error: true };

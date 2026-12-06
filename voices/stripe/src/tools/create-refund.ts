@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { MAX_MINOR_AMOUNT } from "../utils/schemas.js";
 import { formatAmount, modeBadge, stripeErrorMessage } from "../utils/format.js";
 
@@ -53,7 +53,7 @@ export function createCreateRefundTool(client: StripeClient): Tool<z.infer<typeo
         if (input.reason) params.reason = input.reason;
         const r = await c.refunds.create(params, idempotencyOptions("create_refund", params, input.idempotency_key));
         return {
-          content: `Refunded ${formatAmount(r.amount, r.currency)} (${r.id})${modeBadge(r.livemode)} → status=${r.status ?? "?"}`,
+          content: withReplayNotice(`Refunded ${formatAmount(r.amount, r.currency)} (${r.id})${modeBadge(r.livemode)} → status=${r.status ?? "?"}`, r),
         };
       } catch (error) {
         return { content: stripeErrorMessage(error, "create_refund"), is_error: true };

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -37,7 +37,7 @@ export function createCancelPaymentIntentTool(client: StripeClient): Tool<z.infe
           params,
           idempotencyOptions("cancel_payment_intent", { id: input.payment_intent_id, ...params }, input.idempotency_key),
         );
-        return { content: `Cancelled payment intent ${pi.id} → status=${pi.status}` };
+        return { content: withReplayNotice(`Cancelled payment intent ${pi.id} → status=${pi.status}`, pi) };
       } catch (error) {
         return {
           content: stripeErrorMessage(error, `payment intent ${input.payment_intent_id}`),

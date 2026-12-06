@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { MAX_MINOR_AMOUNT, THREE_DECIMAL } from "../utils/schemas.js";
 import { formatAmount, modeBadge, stripeErrorMessage } from "../utils/format.js";
 
@@ -67,7 +67,7 @@ export function createCreatePriceTool(client: StripeClient): Tool<z.infer<typeof
         }
         const price = await c.prices.create(params, idempotencyOptions("create_price", params, input.idempotency_key));
         return {
-          content: `Created price ${price.id} · ${formatAmount(input.unit_amount, input.currency)}${modeBadge(price.livemode)}`,
+          content: withReplayNotice(`Created price ${price.id} · ${formatAmount(input.unit_amount, input.currency)}${modeBadge(price.livemode)}`, price),
         };
       } catch (error) {
         return { content: stripeErrorMessage(error, "create_price"), is_error: true };

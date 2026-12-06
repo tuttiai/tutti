@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { metadataSchema } from "../utils/schemas.js";
 import { modeBadge, stripeErrorMessage } from "../utils/format.js";
 
@@ -36,7 +36,7 @@ export function createCreateProductTool(client: StripeClient): Tool<z.infer<type
         if (input.description) params.description = input.description;
         if (input.metadata) params.metadata = input.metadata;
         const product = await c.products.create(params, idempotencyOptions("create_product", params, input.idempotency_key));
-        return { content: `Created product ${product.id} (${product.name})${modeBadge(product.livemode)}` };
+        return { content: withReplayNotice(`Created product ${product.id} (${product.name})${modeBadge(product.livemode)}`, product) };
       } catch (error) {
         return { content: stripeErrorMessage(error, "create_product"), is_error: true };
       }

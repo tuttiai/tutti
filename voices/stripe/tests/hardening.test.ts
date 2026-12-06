@@ -402,3 +402,55 @@ describe("input length caps", () => {
     ).toBe(false);
   });
 });
+
+describe("idempotent replay notice", () => {
+  const replayed = {
+    ...base,
+    lastResponse: { headers: { "idempotent-replayed": "true" } },
+  };
+  const fresh = {
+    ...base,
+    lastResponse: { headers: { "request-id": "req_1" } },
+  };
+
+  for (const c of MUTATING) {
+    it(`${c.name} says so when Stripe replayed the response`, async () => {
+      const { mock, tools } = setup();
+      c.stub(mock).mockResolvedValue(replayed);
+      const res = await run(tool(tools, c.name), c.input);
+      expect(res.is_error).toBeUndefined();
+      expect(res.content).toContain("fresh idempotency_key");
+      expect(res.content).toContain("last 24 hours");
+    });
+
+    it(`${c.name} adds no notice for a fresh response`, async () => {
+      const { mock, tools } = setup();
+      c.stub(mock).mockResolvedValue(fresh);
+      const res = await run(tool(tools, c.name), c.input);
+      expect(res.content).not.toContain("idempotency_key");
+    });
+  }
+
+  it("ignores a missing or unreadable lastResponse", async () => {
+    const { mock, tools } = setup();
+    for (const odd of [
+      base,
+      { ...base, lastResponse: null },
+      { ...base, lastResponse: { headers: 5 } },
+    ]) {
+      mock.refunds.create.mockResolvedValue(odd);
+      const res = await run(tool(tools, "create_refund"), { charge: "ch_1" });
+      expect(res.content).not.toContain("idempotency_key");
+    }
+  });
+
+  it("matches the header name case-insensitively", async () => {
+    const { mock, tools } = setup();
+    mock.refunds.create.mockResolvedValue({
+      ...base,
+      lastResponse: { headers: { "Idempotent-Replayed": "true" } },
+    });
+    const res = await run(tool(tools, "create_refund"), { charge: "ch_1" });
+    expect(res.content).toContain("fresh idempotency_key");
+  });
+});

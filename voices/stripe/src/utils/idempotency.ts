@@ -47,3 +47,29 @@ export function idempotencyOptions(
   const digest = createHash("sha256").update(`${tool}\n${canonical(params)}`).digest("hex");
   return { idempotencyKey: `tutti-stripe-${tool}-${digest.slice(0, 48)}` };
 }
+
+const REPLAY_NOTICE =
+  "\nNote: Stripe replayed an earlier response because this matched an identical request from the last 24 hours, so no new object was created or changed. To really make a second one, call again with a fresh idempotency_key.";
+
+function isReplayed(result: unknown): boolean {
+  if (result === null || typeof result !== "object") return false;
+  const last = (result as { lastResponse?: unknown }).lastResponse;
+  if (last === null || typeof last !== "object") return false;
+  const headers = (last as { headers?: unknown }).headers;
+  if (headers === null || typeof headers !== "object") return false;
+  return Object.entries(headers).some(
+    ([k, v]) => k.toLowerCase() === "idempotent-replayed" && String(v).toLowerCase() === "true",
+  );
+}
+
+/**
+ * Append a notice to a tool's success text when Stripe marked the response as
+ * an idempotent replay (`Idempotent-Replayed: true` on `lastResponse.headers`).
+ * Returns the text unchanged when the header is absent or unreadable.
+ *
+ * @param content - The normal success text.
+ * @param result - The object the Stripe SDK returned.
+ */
+export function withReplayNotice(content: string, result: unknown): string {
+  return isReplayed(result) ? content + REPLAY_NOTICE : content;
+}

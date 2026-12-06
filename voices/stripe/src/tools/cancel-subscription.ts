@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -40,7 +40,7 @@ export function createCancelSubscriptionTool(client: StripeClient): Tool<z.infer
           params,
           idempotencyOptions("cancel_subscription", { id: input.subscription_id, ...params }, input.idempotency_key),
         );
-        return { content: `Cancelled subscription ${s.id} → status=${s.status}` };
+        return { content: withReplayNotice(`Cancelled subscription ${s.id} → status=${s.status}`, s) };
       } catch (error) {
         return {
           content: stripeErrorMessage(error, `subscription ${input.subscription_id}`),

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -30,7 +30,7 @@ export function createFinalizeInvoiceTool(client: StripeClient): Tool<z.infer<ty
           idempotencyOptions("finalize_invoice", { id: input.invoice_id }, input.idempotency_key),
         );
         return {
-          content: `Finalized invoice ${inv.id} → status=${inv.status ?? "?"}${inv.hosted_invoice_url ? `\n${inv.hosted_invoice_url}` : ""}`,
+          content: withReplayNotice(`Finalized invoice ${inv.id} → status=${inv.status ?? "?"}${inv.hosted_invoice_url ? `\n${inv.hosted_invoice_url}` : ""}`, inv),
         };
       } catch (error) {
         return { content: stripeErrorMessage(error, `invoice ${input.invoice_id}`), is_error: true };
