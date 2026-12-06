@@ -1,3 +1,4 @@
+import { SecretsManager } from "@tuttiai/core";
 /** Format a number with commas (e.g. 12345 → "12,345"). */
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
@@ -37,7 +38,7 @@ export function authorLabel(msg: {
  * "channel_not_found", "not_authed", "ratelimited"). We map the common
  * ones to actionable hints and pass others through verbatim.
  */
-export function slackErrorMessage(error: unknown, context?: string): string {
+function describeSlackErrorMessage(error: unknown, context?: string): string {
   const where = context ? ` for ${context}` : "";
   if (error instanceof Error) {
     const e = error as {
@@ -90,4 +91,13 @@ export function slackErrorMessage(error: unknown, context?: string): string {
     return `Slack API error${where}: ${error.message}`;
   }
   return String(error);
+}
+
+/**
+ * Describe a failure for a tool result. The text is passed through
+ * `SecretsManager.redact` so a token or key carried in an upstream error
+ * message or request URL never reaches the model.
+ */
+export function slackErrorMessage(error: unknown, context?: string): string {
+  return SecretsManager.redact(describeSlackErrorMessage(error, context));
 }
