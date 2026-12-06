@@ -55,6 +55,7 @@ export {
 } from "./session.js";
 
 export {
+  DEFAULT_MAX_TRANSCRIPT_MESSAGES,
   TranscriptRecorder,
   type RecorderErrorHandler,
   type TranscriptRecorderOptions,

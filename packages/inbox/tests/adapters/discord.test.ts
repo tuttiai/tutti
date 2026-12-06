@@ -116,6 +116,7 @@ describe("DiscordInboxAdapter", () => {
         platform: "discord",
         platform_user_id: "U7",
         platform_chat_id: "C42",
+        platform_message_id: "m1",
         text: "hello",
         timestamp: 1_700_000_000_000,
       }),

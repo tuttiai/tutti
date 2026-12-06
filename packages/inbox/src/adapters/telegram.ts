@@ -113,6 +113,7 @@ function telegramContextToMessage(ctx: TelegramTextContextLike): InboxMessage | 
     platform: "telegram",
     platform_user_id: String(from.id),
     platform_chat_id: String(ctx.message.chat.id),
+    platform_message_id: String(ctx.message.message_id),
     text: ctx.message.text,
     timestamp: ctx.message.date * 1000,
     raw: ctx,
