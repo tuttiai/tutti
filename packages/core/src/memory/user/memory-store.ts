@@ -140,8 +140,12 @@ export class MemoryUserMemoryStore implements UserMemoryStore {
    * "Worst" = lowest importance, then oldest within that importance band.
    */
   private enforceCap(user_id: string): void {
-    const list = this.byUser.get(user_id);
-    if (!list || list.length <= this.maxMemoriesPerUser) return;
+    // An expired memory is invisible to every read, so drop it first: it must
+    // not count against the cap or push a live memory out in its place.
+    const stored = this.byUser.get(user_id) ?? [];
+    const list = stored.filter((m) => !this.isExpired(m));
+    if (list.length !== stored.length) this.byUser.set(user_id, list);
+    if (list.length <= this.maxMemoriesPerUser) return;
 
     const overage = list.length - this.maxMemoriesPerUser;
     const toEvict = new Set(
