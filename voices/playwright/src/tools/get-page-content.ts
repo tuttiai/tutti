@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { BrowserManager } from "../browser.js";
-import { pwErrorMessage } from "../utils/format.js";
+import { capText, pwErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({});
 
@@ -18,7 +18,7 @@ export function createGetPageContentTool(browser: BrowserManager): Tool<z.infer<
         const text = await page.locator("body").innerText();
 
         return {
-          content: `URL: ${url}\nTitle: ${title}\n\n${text}`,
+          content: `URL: ${url}\nTitle: ${title}\n\n${capText(text)}`,
         };
       } catch (error) {
         return { content: pwErrorMessage(error), is_error: true };

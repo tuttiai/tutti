@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { BrowserManager } from "../browser.js";
-import { pwErrorMessage } from "../utils/format.js";
+import { capText, pwErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
   script: z.string().describe("JavaScript to execute in the browser"),
@@ -22,7 +22,7 @@ export function createEvaluateTool(browser: BrowserManager): Tool<z.infer<typeof
             : typeof result === "string"
               ? result
               : JSON.stringify(result, null, 2);
-        return { content: output };
+        return { content: capText(output) };
       } catch (error) {
         return { content: pwErrorMessage(error, input.script), is_error: true };
       }

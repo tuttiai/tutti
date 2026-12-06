@@ -1,5 +1,4 @@
-import { mkdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { mkdir, stat } from "node:fs/promises";
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import { fsErrorMessage } from "../utils/format.js";
@@ -17,8 +16,15 @@ export const createDirectoryTool: Tool<z.infer<typeof parameters>> = {
     try {
       const dirPath = PathSanitizer.sanitize(input.path);
       PathSanitizer.assertSafe(dirPath);
-      if (existsSync(dirPath)) {
+      const existing = await stat(dirPath).catch(() => null);
+      if (existing?.isDirectory()) {
         return { content: `Directory already exists: ${dirPath}` };
+      }
+      if (existing) {
+        return {
+          content: `"${dirPath}" already exists and is a file, not a directory.\nChoose a different name.`,
+          is_error: true,
+        };
       }
       await mkdir(dirPath, { recursive: true });
       return { content: `Created directory: ${dirPath}` };
