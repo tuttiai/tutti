@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
+import { metadataSchema } from "../utils/schemas.js";
 import { modeBadge, stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -9,12 +11,14 @@ const parameters = z.object({
     .array(
       z.object({
         price: z.string().min(1).describe("Stripe price id"),
-        quantity: z.number().int().min(1).default(1),
+        quantity: z.number().int().min(1).max(99_999_999).default(1),
       }),
     )
     .min(1)
+    .max(20)
     .describe("One or more {price, quantity} entries"),
-  metadata: z.record(z.string(), z.string()).optional(),
+  metadata: metadataSchema.optional(),
+  idempotency_key: idempotencyKeySchema,
 });
 
 export function createCreatePaymentLinkTool(client: StripeClient): Tool<z.infer<typeof parameters>> {
@@ -35,7 +39,7 @@ export function createCreatePaymentLinkTool(client: StripeClient): Tool<z.infer<
           metadata?: Record<string, string>;
         } = { line_items: input.line_items };
         if (input.metadata) params.metadata = input.metadata;
-        const link = await c.paymentLinks.create(params);
+        const link = await c.paymentLinks.create(params, idempotencyOptions("create_payment_link", params, input.idempotency_key));
         return {
           content: `Created payment link ${link.id}${modeBadge(link.livemode)}\n${link.url}`,
         };

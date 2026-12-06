@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { idempotencyKeySchema, idempotencyOptions } from "../utils/idempotency.js";
 import { stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -10,6 +11,7 @@ const parameters = z.object({
     .enum(["duplicate", "fraudulent", "requested_by_customer", "abandoned"])
     .optional()
     .describe("Stripe-defined reason code"),
+  idempotency_key: idempotencyKeySchema,
 });
 
 export function createCancelPaymentIntentTool(client: StripeClient): Tool<z.infer<typeof parameters>> {
@@ -30,7 +32,11 @@ export function createCancelPaymentIntentTool(client: StripeClient): Tool<z.infe
           cancellation_reason?: "duplicate" | "fraudulent" | "requested_by_customer" | "abandoned";
         } = {};
         if (input.cancellation_reason) params.cancellation_reason = input.cancellation_reason;
-        const pi = await c.paymentIntents.cancel(input.payment_intent_id, params);
+        const pi = await c.paymentIntents.cancel(
+          input.payment_intent_id,
+          params,
+          idempotencyOptions("cancel_payment_intent", { id: input.payment_intent_id, ...params }, input.idempotency_key),
+        );
         return { content: `Cancelled payment intent ${pi.id} → status=${pi.status}` };
       } catch (error) {
         return {
