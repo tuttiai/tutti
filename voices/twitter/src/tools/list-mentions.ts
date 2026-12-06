@@ -2,8 +2,9 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { formatTweetLine } from "../utils/render.js";
+import { renderTweetList } from "../utils/render.js";
 import { twErrorMessage } from "../utils/format.js";
+import { cursorSchema, tweetIdSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
   max_results: z
@@ -13,10 +14,12 @@ const parameters = z.object({
     .max(100)
     .default(20)
     .describe("How many mentions to return"),
-  since_id: z
-    .string()
+  since_id: tweetIdSchema
     .optional()
     .describe("Only return mentions newer than this tweet ID (for incremental polling)"),
+  pagination_token: cursorSchema
+    .optional()
+    .describe("next_token from an earlier result, to fetch the following page"),
 });
 
 export function createListMentionsTool(client: TwitterClient): Tool<z.infer<typeof parameters>> {
@@ -39,6 +42,7 @@ export function createListMentionsTool(client: TwitterClient): Tool<z.infer<type
           "user.fields": ["username", "name"],
         };
         if (input.since_id) options.since_id = input.since_id;
+        if (input.pagination_token) options.pagination_token = input.pagination_token;
 
         const page = await client.api.v2.userMentionTimeline(me.data.id, options);
         const tweets = page.tweets ?? [];
@@ -47,11 +51,14 @@ export function createListMentionsTool(client: TwitterClient): Tool<z.infer<type
         }
 
         const users = page.includes?.users ?? [];
-        const header = `${tweets.length} mention${tweets.length === 1 ? "" : "s"} of @${me.data.username}:`;
-        const lines = tweets.map((t) => formatTweetLine(t, users));
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        const header = (n: number): string => `${n} mention${n === 1 ? "" : "s"} of @${me.data.username}:`;
+        const content = renderTweetList(header, tweets, users, {
+          max: input.max_results,
+          next_token: page.meta?.next_token,
+        });
+        return { content };
       } catch (error) {
-        return { content: twErrorMessage(error), is_error: true };
+        return { content: twErrorMessage(error, undefined, client.secrets), is_error: true };
       }
     },
   };

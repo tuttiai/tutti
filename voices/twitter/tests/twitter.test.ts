@@ -218,11 +218,10 @@ describe("post_tweet", () => {
 
 describe("post_thread", () => {
   it("posts a thread and returns all ids", async () => {
-    client.api.v2.tweetThread.mockResolvedValue([
-      { data: { id: "10", text: "t1" } },
-      { data: { id: "11", text: "t2" } },
-      { data: { id: "12", text: "t3" } },
-    ]);
+    client.api.v2.tweet
+      .mockResolvedValueOnce({ data: { id: "10", text: "t1" } })
+      .mockResolvedValueOnce({ data: { id: "11", text: "t2" } })
+      .mockResolvedValueOnce({ data: { id: "12", text: "t3" } });
     const tool = createPostThreadTool(client);
     const result = await tool.execute(
       tool.parameters.parse({ tweets: ["t1", "t2", "t3"] }),
@@ -240,7 +239,7 @@ describe("post_thread", () => {
   });
 
   it("returns is_error on API failure", async () => {
-    client.api.v2.tweetThread.mockRejectedValue(
+    client.api.v2.tweet.mockRejectedValue(
       Object.assign(new Error("rate limited"), { code: 429 }),
     );
     const tool = createPostThreadTool(client);

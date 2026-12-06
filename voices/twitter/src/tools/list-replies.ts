@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { formatTweetLine } from "../utils/render.js";
+import { renderTweetList } from "../utils/render.js";
 import { twErrorMessage } from "../utils/format.js";
+import { cursorSchema, tweetIdSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
-  tweet_id: z.string().min(1).describe("ID of the tweet whose replies you want"),
+  tweet_id: tweetIdSchema.describe("ID of the tweet whose replies you want"),
   max_results: z
     .number()
     .int()
@@ -14,6 +15,9 @@ const parameters = z.object({
     .max(100)
     .default(20)
     .describe("How many replies to return (min 10 — Twitter API floor)"),
+  next_token: cursorSchema
+    .optional()
+    .describe("next_token from an earlier result, to fetch the following page"),
 });
 
 export function createListRepliesTool(client: TwitterClient): Tool<z.infer<typeof parameters>> {
@@ -32,6 +36,7 @@ export function createListRepliesTool(client: TwitterClient): Tool<z.infer<typeo
           "tweet.fields": ["public_metrics", "author_id", "created_at", "in_reply_to_user_id"],
           expansions: ["author_id"],
           "user.fields": ["username", "name"],
+          ...(input.next_token ? { next_token: input.next_token } : {}),
         });
 
         const tweets = page.tweets ?? [];
@@ -40,11 +45,14 @@ export function createListRepliesTool(client: TwitterClient): Tool<z.infer<typeo
         }
 
         const users = page.includes?.users ?? [];
-        const header = `${tweets.length} repl${tweets.length === 1 ? "y" : "ies"} to tweet ${input.tweet_id}:`;
-        const lines = tweets.map((t) => formatTweetLine(t, users));
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        const header = (n: number): string => `${n} repl${n === 1 ? "y" : "ies"} to tweet ${input.tweet_id}:`;
+        const content = renderTweetList(header, tweets, users, {
+          max: input.max_results,
+          next_token: page.meta?.next_token,
+        });
+        return { content };
       } catch (error) {
-        return { content: twErrorMessage(error, `tweet ${input.tweet_id}`), is_error: true };
+        return { content: twErrorMessage(error, `tweet ${input.tweet_id}`, client.secrets), is_error: true };
       }
     },
   };

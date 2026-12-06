@@ -3,9 +3,10 @@ import type { Tool } from "@tuttiai/types";
 import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { twErrorMessage } from "../utils/format.js";
+import { tweetIdSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
-  tweet_id: z.string().min(1).describe("Numeric ID of the tweet to delete"),
+  tweet_id: tweetIdSchema.describe("Numeric ID of the tweet to delete"),
 });
 
 export function createDeleteTweetTool(client: TwitterClient): Tool<z.infer<typeof parameters>> {
@@ -29,7 +30,7 @@ export function createDeleteTweetTool(client: TwitterClient): Tool<z.infer<typeo
         }
         return { content: `Deleted tweet ${input.tweet_id}` };
       } catch (error) {
-        return { content: twErrorMessage(error, `tweet ${input.tweet_id}`), is_error: true };
+        return { content: twErrorMessage(error, `tweet ${input.tweet_id}`, client.secrets), is_error: true };
       }
     },
   };

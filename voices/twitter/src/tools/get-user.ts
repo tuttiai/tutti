@@ -4,11 +4,10 @@ import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { formatUserBlock } from "../utils/render.js";
 import { twErrorMessage } from "../utils/format.js";
+import { handleSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
-  username: z
-    .string()
-    .min(1)
+  username: handleSchema
     .describe("Twitter handle without the @ (e.g. 'jack')"),
 });
 
@@ -32,7 +31,7 @@ export function createGetUserTool(client: TwitterClient): Tool<z.infer<typeof pa
         }
         return { content: formatUserBlock(res.data) };
       } catch (error) {
-        return { content: twErrorMessage(error, `@${handle}`), is_error: true };
+        return { content: twErrorMessage(error, `@${handle}`, client.secrets), is_error: true };
       }
     },
   };

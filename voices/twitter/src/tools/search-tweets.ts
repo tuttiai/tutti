@@ -2,8 +2,9 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
-import { formatTweetLine } from "../utils/render.js";
+import { renderTweetList } from "../utils/render.js";
 import { twErrorMessage } from "../utils/format.js";
+import { cursorSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
   query: z.string().min(1).describe("Search query (Twitter search syntax)"),
@@ -18,6 +19,9 @@ const parameters = z.object({
     .enum(["recent", "popular"])
     .optional()
     .describe("Sort: 'recent' = newest first, 'popular' = most engagement"),
+  next_token: cursorSchema
+    .optional()
+    .describe("next_token from an earlier result, to fetch the following page"),
 });
 
 export function createSearchTweetsTool(client: TwitterClient): Tool<z.infer<typeof parameters>> {
@@ -37,6 +41,7 @@ export function createSearchTweetsTool(client: TwitterClient): Tool<z.infer<type
           expansions: ["author_id"],
           "user.fields": ["username", "name"],
         };
+        if (input.next_token) options.next_token = input.next_token;
         if (input.filter === "popular") options.sort_order = "relevancy";
         else if (input.filter === "recent") options.sort_order = "recency";
 
@@ -47,11 +52,14 @@ export function createSearchTweetsTool(client: TwitterClient): Tool<z.infer<type
         }
 
         const users = page.includes?.users ?? [];
-        const header = `${tweets.length} tweet${tweets.length === 1 ? "" : "s"} matching "${input.query}":`;
-        const lines = tweets.map((t) => formatTweetLine(t, users));
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        const header = (n: number): string => `${n} tweet${n === 1 ? "" : "s"} matching "${input.query}":`;
+        const content = renderTweetList(header, tweets, users, {
+          max: input.max_results,
+          next_token: page.meta?.next_token,
+        });
+        return { content };
       } catch (error) {
-        return { content: twErrorMessage(error), is_error: true };
+        return { content: twErrorMessage(error, undefined, client.secrets), is_error: true };
       }
     },
   };

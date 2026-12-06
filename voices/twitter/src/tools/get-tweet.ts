@@ -4,9 +4,10 @@ import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { formatTweetBlock } from "../utils/render.js";
 import { twErrorMessage } from "../utils/format.js";
+import { tweetIdSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
-  tweet_id: z.string().min(1).describe("Numeric tweet ID"),
+  tweet_id: tweetIdSchema.describe("Numeric tweet ID"),
 });
 
 export function createGetTweetTool(client: TwitterClient): Tool<z.infer<typeof parameters>> {
@@ -30,7 +31,7 @@ export function createGetTweetTool(client: TwitterClient): Tool<z.infer<typeof p
         }
         return { content: formatTweetBlock(res.data, res.includes?.users ?? []) };
       } catch (error) {
-        return { content: twErrorMessage(error, `tweet ${input.tweet_id}`), is_error: true };
+        return { content: twErrorMessage(error, `tweet ${input.tweet_id}`, client.secrets), is_error: true };
       }
     },
   };
