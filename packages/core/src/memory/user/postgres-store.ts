@@ -224,7 +224,12 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
    */
   private ensureSchema(): Promise<void> {
     if (!this.ready) {
-      this.ready = this.bootstrap();
+      this.ready = this.bootstrap().catch((err: unknown) => {
+        // Forget a failed attempt so the next call retries: a database that was
+        // still starting must not leave the store broken until a restart.
+        this.ready = undefined;
+        throw err;
+      });
     }
     return this.ready;
   }
