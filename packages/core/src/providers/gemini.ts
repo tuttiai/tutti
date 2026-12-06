@@ -13,8 +13,11 @@ import type {
   StreamChunk,
 } from "@tuttiai/types";
 import { SecretsManager } from "../secrets.js";
-import { logger } from "../logger.js";
 import { ProviderError, AuthenticationError } from "../errors.js";
+import { throwIfAborted } from "../run-abort.js";
+import type { GeminiUsage } from "./gemini-result.js";
+import { toGeminiStopReason, toGeminiUsage } from "./gemini-result.js";
+import { mapProviderError } from "./provider-errors.js";
 
 export interface GeminiProviderOptions {
   /** Gemini API key. Defaults to GEMINI_API_KEY env var. */
@@ -23,13 +26,25 @@ export interface GeminiProviderOptions {
 
 export class GeminiProvider implements LLMProvider {
   private client: GoogleGenerativeAI;
+  private apiKey: string;
 
   constructor(options: GeminiProviderOptions = {}) {
     const apiKey = options.api_key ?? SecretsManager.optional("GEMINI_API_KEY");
     if (!apiKey) {
       throw new AuthenticationError("gemini");
     }
+    this.apiKey = apiKey;
     this.client = new GoogleGenerativeAI(apiKey);
+  }
+
+  private fail(error: unknown, request: ChatRequest, logMessage: string): Error {
+    return mapProviderError(error, {
+      provider: "gemini",
+      display: "Gemini",
+      logMessage,
+      signal: request.signal,
+      apiKey: this.apiKey,
+    });
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
@@ -110,11 +125,9 @@ export class GeminiProvider implements LLMProvider {
           temperature: request.temperature,
           stopSequences: request.stop_sequences,
         },
-      });
+      }, requestOptions(request));
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error({ error: msg, provider: "gemini" }, "Provider request failed");
-      throw new ProviderError(`Gemini API error: ${msg}`, { provider: "gemini" });
+      throw this.fail(error, request, "Provider request failed");
     }
 
     const response = result.response;
@@ -133,7 +146,7 @@ export class GeminiProvider implements LLMProvider {
     const content: ContentBlock[] = [];
     let hasToolCalls = false;
 
-    for (const part of candidate.content.parts) {
+    for (const part of candidate.content?.parts ?? []) {
       if ("text" in part && part.text) {
         content.push({ type: "text", text: part.text });
       }
@@ -148,17 +161,11 @@ export class GeminiProvider implements LLMProvider {
       }
     }
 
-    const stopReason = hasToolCalls ? "tool_use" : "end_turn";
-    const usage = response.usageMetadata;
-
     return {
       id: "",
       content,
-      stop_reason: stopReason,
-      usage: {
-        input_tokens: usage?.promptTokenCount ?? 0,
-        output_tokens: usage?.candidatesTokenCount ?? 0,
-      },
+      stop_reason: toGeminiStopReason(candidate.finishReason, hasToolCalls),
+      usage: toGeminiUsage(response.usageMetadata),
     };
   }
 
@@ -219,43 +226,59 @@ export class GeminiProvider implements LLMProvider {
           temperature: request.temperature,
           stopSequences: request.stop_sequences,
         },
-      });
+      }, requestOptions(request));
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error({ error: msg, provider: "gemini" }, "Provider stream failed");
-      throw new Error(
-        `Gemini API error: ${msg}\n` +
-        `Check that GEMINI_API_KEY is set correctly in your .env file.`,
-      );
+      throw this.fail(error, request, "Provider stream failed");
     }
 
     let hasToolCalls = false;
+    let finishReason: string | undefined;
+    let usage: GeminiUsage | undefined;
 
-    for await (const chunk of result.stream) {
-      const candidate = chunk.candidates?.[0];
-      if (!candidate) continue;
-      for (const part of candidate.content.parts) {
-        if ("text" in part && part.text) {
-          yield { type: "text", text: part.text };
-        }
-        if ("functionCall" in part && part.functionCall) {
-          hasToolCalls = true;
-          yield {
-            type: "tool_use",
-            tool: { id: part.functionCall.name, name: part.functionCall.name, input: part.functionCall.args ?? {} },
-          };
+    try {
+      for await (const chunk of result.stream) {
+        throwIfAborted(request.signal);
+        const candidate = chunk.candidates?.[0];
+        if (!candidate) continue;
+        for (const part of candidate.content?.parts ?? []) {
+          if ("text" in part && part.text) {
+            yield { type: "text", text: part.text };
+          }
+          if ("functionCall" in part && part.functionCall) {
+            hasToolCalls = true;
+            yield {
+              type: "tool_use",
+              tool: { id: part.functionCall.name, name: part.functionCall.name, input: part.functionCall.args ?? {} },
+            };
+          }
         }
       }
+      const response = await result.response;
+      const candidate = response.candidates?.[0];
+      // A candidate that never reported why it stopped was cut off mid-stream.
+      if (candidate && candidate.finishReason === undefined) {
+        throw new ProviderError(
+          "Gemini stream ended before the model reported a finish reason, so the reply may be cut off.",
+          { provider: "gemini" },
+        );
+      }
+      finishReason = candidate?.finishReason;
+      usage = response.usageMetadata;
+    } catch (error) {
+      throw this.fail(error, request, "Provider stream failed");
     }
 
-    const response = await result.response;
-    const usage = response.usageMetadata;
     yield {
       type: "usage",
-      usage: { input_tokens: usage?.promptTokenCount ?? 0, output_tokens: usage?.candidatesTokenCount ?? 0 },
-      stop_reason: hasToolCalls ? "tool_use" : "end_turn",
+      usage: toGeminiUsage(usage),
+      stop_reason: toGeminiStopReason(finishReason, hasToolCalls),
     };
   }
+}
+
+/** The SDK's per-request options: the run's signal, so an abort cancels the HTTP call. */
+function requestOptions(request: ChatRequest): { signal: AbortSignal } | undefined {
+  return request.signal ? { signal: request.signal } : undefined;
 }
 
 /**
