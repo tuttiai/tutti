@@ -539,7 +539,9 @@ describe("EmailClientWrapper", () => {
       });
       const list = await wrapper.listMessages({ limit: 5, unseenOnly: true });
       expect(list).toHaveLength(2);
-      expect(list[0]).toEqual(
+      // Newest first: uid 12 leads, uid 11 follows.
+      expect(list[0]?.uid).toBe(12);
+      expect(list[1]).toEqual(
         expect.objectContaining({
           uid: 11,
           messageId: "<m-11@example.com>",

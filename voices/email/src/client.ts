@@ -64,6 +64,41 @@ export interface EmailSendArgs {
   html?: string;
 }
 
+/**
+ * Defence in depth against header injection: nodemailer folds most values,
+ * but a CR, LF or NUL in an address, subject or Message-ID is never valid,
+ * so refuse it before it reaches the transport.
+ */
+function assertNoHeaderBreaks(args: EmailSendArgs): void {
+  const values = [
+    args.subject,
+    args.inReplyTo,
+    ...[args.to, args.cc, args.bcc, args.references].flatMap((v) =>
+      v === undefined ? [] : Array.isArray(v) ? v : [v],
+    ),
+  ];
+  for (const v of values) {
+    if (v !== undefined && /[\r\n\0]/.test(v)) {
+      throw new Error("Refusing to send: a header value contains a line break or NUL character.");
+    }
+  }
+}
+
+function toListEntry(msg: ImapMessage, unread: boolean): EmailListEntry {
+  const entry: EmailListEntry = { uid: msg.uid, unread };
+  if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
+  const sender = msg.envelope?.from?.[0];
+  if (sender) {
+    const f: EmailListEntry["from"] = {};
+    if (sender.address !== undefined) f.address = sender.address;
+    if (sender.name !== undefined) f.name = sender.name;
+    entry.from = f;
+  }
+  if (msg.envelope?.subject) entry.subject = msg.envelope.subject;
+  if (msg.envelope?.date) entry.date = msg.envelope.date;
+  return entry;
+}
+
 /** Constructor / forKey options for {@link EmailClientWrapper}. */
 export interface EmailClientWrapperOptions {
   imap: ImapConnectOptions;
@@ -246,6 +281,7 @@ export class EmailClientWrapper {
 
   /** Send an email. Use `inReplyTo` + `references` to thread replies. */
   async send(args: EmailSendArgs): Promise<SmtpSendInfo> {
+    assertNoHeaderBreaks(args);
     const transport = this.getSmtp();
     const sendArgs: SmtpSendArgs = {
       from: this.options.from,
@@ -272,25 +308,29 @@ export class EmailClientWrapper {
     if (args.unseenOnly) filter.seen = false;
     if (args.since) filter.since = args.since;
     const limit = args.limit ?? 10;
-    const out: EmailListEntry[] = [];
-    let count = 0;
-    for await (const msg of imap.fetch(filter, { envelope: true, uid: true })) {
-      if (count >= limit) break;
-      count++;
-      const entry: EmailListEntry = { uid: msg.uid, unread: filter.seen === false };
-      if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
-      const sender = msg.envelope?.from?.[0];
-      if (sender) {
-        const f: EmailListEntry["from"] = {};
-        if (sender.address !== undefined) f.address = sender.address;
-        if (sender.name !== undefined) f.name = sender.name;
-        entry.from = f;
+    const unread = filter.seen === false;
+    if (imap.search) {
+      // Ask for UIDs only (cheap), keep the newest `limit`, and fetch just those.
+      const found = await imap.search(
+        args.unseenOnly || args.since ? filter : { all: true },
+        { uid: true },
+      );
+      if (!found || found.length === 0) return [];
+      const newest = [...found].sort((a, b) => a - b).slice(-limit);
+      const out: EmailListEntry[] = [];
+      for await (const msg of imap.fetch(newest.join(","), { envelope: true, uid: true }, { uid: true })) {
+        out.push(toListEntry(msg, unread));
       }
-      if (msg.envelope?.subject) entry.subject = msg.envelope.subject;
-      if (msg.envelope?.date) entry.date = msg.envelope.date;
-      out.push(entry);
+      return out.sort((a, b) => b.uid - a.uid);
     }
-    return out;
+    // Fallback for a client without `search`: IMAP yields oldest first, so
+    // keep a sliding window of the newest `limit` entries.
+    const out: EmailListEntry[] = [];
+    for await (const msg of imap.fetch(filter, { envelope: true, uid: true })) {
+      if (out.length >= limit) out.shift();
+      out.push(toListEntry(msg, unread));
+    }
+    return out.reverse();
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
