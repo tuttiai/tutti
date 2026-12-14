@@ -55,4 +55,45 @@ describe("SecretsManager additional token formats", () => {
     ].join("\n");
     expect(SecretsManager.redact(text)).toBe(text);
   });
+
+  // Stateless installation tokens are ghs_APPID_JWT, about 520 characters (GitHub changelog, 2 October 2026).
+  describe("stateless GitHub App installation tokens", () => {
+    const b64 = (n: number): string => "aB3_x-Z9".repeat(Math.ceil(n / 8)).slice(0, n);
+    const header = "ey" + "J" + b64(34);
+    const payload = "ey" + "J" + b64(300);
+    const sig = b64(150);
+    const stateless = "ghs" + "_" + "1234567" + "_" + header + "." + payload + "." + sig;
+
+    it("redacts the whole token, including its underscores, dashes and dots", () => {
+      expect(SecretsManager.redact("token " + stateless + " end")).toBe("token [REDACTED] end");
+    });
+
+    it("leaves no fragment of the token behind", () => {
+      const out = SecretsManager.redact("Authorization failed for " + stateless);
+      expect(out).toBe("Authorization failed for [REDACTED]");
+      expect(out).not.toContain(payload.slice(0, 20));
+    });
+
+    it("keeps a full stop that ends the sentence after the token", () => {
+      expect(SecretsManager.redact("failed with " + stateless + ".")).toBe("failed with [REDACTED].");
+    });
+
+    it("redacts it inside an object", () => {
+      expect(SecretsManager.redactObject({ t: stateless })).toEqual({ t: "[REDACTED]" });
+    });
+
+    it("keeps a sentence-ending full stop after a legacy ghs_ token", () => {
+      const legacy = SECRETS["GitHub server-to-server token"] ?? "";
+      expect(SecretsManager.redact("used " + legacy + ".")).toBe("used [REDACTED].");
+    });
+  });
+
+  it("does not redact ordinary snake_case words that start with a GitHub prefix", () => {
+    const text = [
+      "ghs_this_is_a_long_snake_case_identifier",
+      "github_pat_ and github_personal_access_token_helper",
+      "ghp_some_variable_name_that_is_quite_long_indeed",
+    ].join("\n");
+    expect(SecretsManager.redact(text)).toBe(text);
+  });
 });

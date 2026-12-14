@@ -5,6 +5,8 @@ export class SecretsManager {
     /sk-or-[a-zA-Z0-9]+-[a-zA-Z0-9_-]{20,}/g, // OpenRouter keys
     /sk-[a-zA-Z0-9]{20,}/g, // OpenAI keys
     /gh[pousr]_[a-zA-Z0-9]{36,}/g, // GitHub personal, OAuth, user, server and refresh tokens
+    // Stateless installation tokens are ghs_APPID_JWT (about 520 characters): a numeric app id, then base64url with underscores, dashes and dots. The digits keep snake_case words out.
+    /\bghs_[0-9]{1,20}_[a-zA-Z0-9_.-]{30,}(?<!\.)/g, // GitHub App stateless installation tokens
     /github_pat_[a-zA-Z0-9_]{22,}/g, // GitHub fine-grained personal access tokens
     /\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}/g, // Stripe secret and restricted keys
     /xox[abprs]-[a-zA-Z0-9-]{10,}/g, // Slack bot, user, app, legacy and session tokens
