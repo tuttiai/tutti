@@ -657,7 +657,8 @@
       "version": "0.1.1",
       "description": "Tutti voice — read, post and moderate Slack messages from agents",
       "required_permissions": [
-        "network"
+        "network",
+        "filesystem"
       ],
       "lossy": false,
       "unexpressed_rules": [],
@@ -668,6 +669,17 @@
             "type": "string",
             "minLength": 1,
             "description": "Slack bot token (xoxb-...). Falls back to the SLACK_BOT_TOKEN environment variable."
+          },
+          "files_dir": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Directory get_file also saves downloads in, as <files_dir>/slack/<file id>-<name>, so another voice (Linear upload_file) can attach them without the bytes passing through the model. Needs the filesystem permission. Leave unset to save nothing."
+          },
+          "max_file_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 26214400,
+            "description": "Largest file get_file downloads, in bytes. Defaults to 10 MiB; at most 25 MiB."
           }
         },
         "additionalProperties": false,

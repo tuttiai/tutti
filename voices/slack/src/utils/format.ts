@@ -67,6 +67,9 @@ function describeSlackErrorMessage(error: unknown, context?: string): string {
       const needed = e.data?.needed ? ` (needs scope: ${e.data.needed})` : "";
       return `Slack rejected the request${where} because the bot is missing a required OAuth scope${needed}.\nReinstall the app to the workspace after adding the scope.`;
     }
+    if (slackCode === "file_not_found") {
+      return `File not found${where}.\nThe file id is wrong, the file was deleted, or the bot cannot see the channel it was shared in (invite it, and make sure it has the files:read scope).`;
+    }
     if (slackCode === "channel_not_found") {
       return `Channel not found${where}.\nThe channel id is wrong, the channel was deleted, or the bot has not been invited to it (try /invite @your-bot in the channel).`;
     }
@@ -110,4 +113,11 @@ function describeSlackErrorMessage(error: unknown, context?: string): string {
  */
 export function slackErrorMessage(error: unknown, context?: string): string {
   return SecretsManager.redact(describeSlackErrorMessage(error, context));
+}
+
+/** Render a byte count compactly, e.g. 2048 → "2.0 KiB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
