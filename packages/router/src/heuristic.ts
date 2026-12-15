@@ -9,6 +9,7 @@
 
 import type { ChatRequest } from "@tuttiai/types";
 import type { Classifier, ClassifierContext, Tier } from "./types.js";
+import { skipMedia } from "./skip-media.js";
 
 const CODE_FENCE = /```[\s\S]*?```/;
 const COMPLEX_KEYWORDS =
@@ -35,7 +36,7 @@ export class HeuristicClassifier implements Classifier {
 
   private decide(req: ChatRequest, ctx: ClassifierContext): Tier {
     const lastUser = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-    const text = typeof lastUser === "string" ? lastUser : JSON.stringify(lastUser);
+    const text = typeof lastUser === "string" ? lastUser : JSON.stringify(lastUser, skipMedia);
     const charCount = text.length;
     const tokenEstimate = Math.ceil(charCount / 4);
     const hasCode = CODE_FENCE.test(text);

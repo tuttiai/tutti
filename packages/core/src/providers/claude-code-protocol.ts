@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ChatMessage, ChatRequest, ContentBlock, ToolDefinition } from "@tuttiai/types";
 
+import { attachMedia } from "./claude-code-media.js";
+import type { ShownBlock } from "./claude-code-media.js";
+
 /*
  * Claude Code runs its own agent loop and owns its own tools, so it cannot be
  * handed Tutti's tools as native ones. Instead every built-in tool is switched
@@ -50,7 +53,7 @@ export function buildPrompt(request: ChatRequest): string {
     "# Conversation\n" +
       'The conversation so far, oldest first, one message per line. "tool_use" blocks are host tool calls you made; ' +
       '"tool_result" blocks are what the host returned. Reply to the latest message as the assistant.\n\n' +
-      oneLinePerMessage(request.messages),
+      oneLinePerMessage(attachMedia(request.messages).shown),
   );
   return parts.join("\n\n");
 }
@@ -73,7 +76,7 @@ export function buildDeltaPrompt(messages: ChatMessage[], delta: ChatMessage[]):
       if (block.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input });
     }
   }
-  const shown = delta.map((message) =>
+  const shown = attachMedia(delta).shown.map((message) =>
     typeof message.content === "string"
       ? message
       : { ...message, content: message.content.map((block) => withCall(block, calls)) },
@@ -86,7 +89,7 @@ export function buildDeltaPrompt(messages: ChatMessage[], delta: ChatMessage[]):
   );
 }
 
-function withCall(block: ContentBlock, calls: Map<string, { name: string; input: unknown }>): unknown {
+function withCall(block: ShownBlock, calls: Map<string, { name: string; input: unknown }>): unknown {
   if (block.type !== "tool_result") return block;
   const call = calls.get(block.tool_use_id);
   return call ? { ...block, tool: call.name, tool_input: call.input } : block;
