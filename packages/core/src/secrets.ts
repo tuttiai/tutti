@@ -5,8 +5,9 @@ export class SecretsManager {
     /sk-or-[a-zA-Z0-9]+-[a-zA-Z0-9_-]{20,}/g, // OpenRouter keys
     /sk-[a-zA-Z0-9]{20,}/g, // OpenAI keys
     /gh[pousr]_[a-zA-Z0-9]{36,}/g, // GitHub personal, OAuth, user, server and refresh tokens
-    // Stateless installation tokens are ghs_APPID_JWT (about 520 characters): a numeric app id, then base64url with underscores, dashes and dots. The digits keep snake_case words out.
-    /\bghs_[0-9]{1,20}_[a-zA-Z0-9_.-]{30,}(?<!\.)/g, // GitHub App stateless installation tokens
+    // Stateless installation tokens are ghs_APPID_JWT (about 520 characters) with underscores, dashes and dots. No \b: redactObject scans JSON text, where a newline is the two characters \n and the letter n would hide the prefix.
+    /ghs_[0-9]{1,20}_[a-zA-Z0-9_.-]{30,}(?<!\.)/g, // numeric app id: the digits keep snake_case words out
+    /ghs_(?=[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-])[a-zA-Z0-9_.-]{36,}(?<!\.)/g, // any app id, as long as the JWT dots are there
     /github_pat_[a-zA-Z0-9_]{22,}/g, // GitHub fine-grained personal access tokens
     /\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}/g, // Stripe secret and restricted keys
     /xox[abprs]-[a-zA-Z0-9-]{10,}/g, // Slack bot, user, app, legacy and session tokens

@@ -82,6 +82,32 @@ describe("SecretsManager additional token formats", () => {
       expect(SecretsManager.redactObject({ t: stateless })).toEqual({ t: "[REDACTED]" });
     });
 
+    it("redacts it after a newline, tab or carriage return, in plain text and through redactObject", () => {
+      for (const sep of ["\n", "\t", "\r", "\r\n"]) {
+        expect(SecretsManager.redact("out:" + sep + stateless)).toBe("out:" + sep + "[REDACTED]");
+        expect(SecretsManager.redactObject({ o: "out:" + sep + stateless })).toEqual({ o: "out:" + sep + "[REDACTED]" });
+        expect(SecretsManager.redactObject(["a" + sep + stateless + sep + "b"])).toEqual(["a" + sep + "[REDACTED]" + sep + "b"]);
+      }
+    });
+
+    it("redacts it when a word character or underscore sits directly in front", () => {
+      expect(SecretsManager.redact("token_" + stateless)).toBe("token_[REDACTED]");
+      expect(SecretsManager.redact("Bearer_" + stateless)).toBe("Bearer_[REDACTED]");
+    });
+
+    it("redacts it when the app id is not numeric", () => {
+      for (const appId of ["Iv1abc123", "Iv23liAbCdEf", "app", "a1B2c3"]) {
+        const token = "ghs" + "_" + appId + "_" + header + "." + payload + "." + sig;
+        expect(SecretsManager.redact("x " + token + " y")).toBe("x [REDACTED] y");
+        expect(SecretsManager.redactObject({ a: "k\n" + token })).toEqual({ a: "k\n[REDACTED]" });
+      }
+    });
+
+    it("keeps a full stop that ends the sentence after a non-numeric app id token", () => {
+      const token = "ghs" + "_" + "Iv1abc123" + "_" + header + "." + payload + "." + sig;
+      expect(SecretsManager.redact("failed with " + token + ".")).toBe("failed with [REDACTED].");
+    });
+
     it("keeps a sentence-ending full stop after a legacy ghs_ token", () => {
       const legacy = SECRETS["GitHub server-to-server token"] ?? "";
       expect(SecretsManager.redact("used " + legacy + ".")).toBe("used [REDACTED].");
@@ -95,5 +121,33 @@ describe("SecretsManager additional token formats", () => {
       "ghp_some_variable_name_that_is_quite_long_indeed",
     ].join("\n");
     expect(SecretsManager.redact(text)).toBe(text);
+  });
+
+  describe("every documented GitHub token format", () => {
+    const base62 = "aB3xZ9".repeat(6).slice(0, 36);
+    const formats: Record<string, string> = {
+      "personal access token (classic)": "ghp" + "_" + base62,
+      "OAuth access token": "gho" + "_" + base62,
+      "GitHub App user access token": "ghu" + "_" + base62,
+      "GitHub App installation token (legacy)": "ghs" + "_" + base62,
+      "GitHub App refresh token": "ghr" + "_" + base62,
+      "fine-grained personal access token": "github" + "_pat_" + "11AAAAAAA0" + "_" + "x".repeat(59),
+      "stateless installation token": "ghs" + "_" + "1234567" + "_" + "eyJhbGciOiJSUzI1NiJ9" + "." + "eyJpc3MiOiIxMjM0NTY3In0" + "." + "c2lnbmF0dXJl-_x".repeat(8),
+    };
+
+    for (const [name, token] of Object.entries(formats)) {
+      it(`redacts a ${name} in every position`, () => {
+        expect(SecretsManager.redact(token)).toBe("[REDACTED]");
+        expect(SecretsManager.redact("a\n" + token + "\nb")).toBe("a\n[REDACTED]\nb");
+        expect(SecretsManager.redactObject({ k: "a\n" + token + "\nb" })).toEqual({ k: "a\n[REDACTED]\nb" });
+        expect(SecretsManager.redactObject({ k: "a\t" + token })).toEqual({ k: "a\t[REDACTED]" });
+      });
+    }
+
+    it("leaves ordinary prose and identifiers alone", () => {
+      const text = "ghs_ is the prefix, ghp is short, github_pat is a name; use ghs_helper_function_name_for_tokens and gho_callback_handler_for_oauth_flow_v2.";
+      expect(SecretsManager.redact(text)).toBe(text);
+      expect(SecretsManager.redactObject({ t: "a\n" + text })).toEqual({ t: "a\n" + text });
+    });
   });
 });

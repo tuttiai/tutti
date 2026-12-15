@@ -33,6 +33,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /sk-(?:proj|svcacct|admin)-[a-zA-Z0-9_-]{20,}/g,
   /sk-[a-zA-Z0-9]{20,}/g,
   /gh[pousr]_[a-zA-Z0-9]{36,}/g,
+  /ghs_[0-9]{1,20}_[a-zA-Z0-9_.-]{30,}(?<!\.)/g,
+  /ghs_(?=[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-])[a-zA-Z0-9_.-]{36,}(?<!\.)/g,
   /github_pat_[a-zA-Z0-9_]{22,}/g,
   /\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{16,}/g,
   /xox[abprs]-[a-zA-Z0-9-]{10,}/g,

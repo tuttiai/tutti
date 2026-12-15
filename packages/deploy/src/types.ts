@@ -70,6 +70,8 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
   /(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])/, // AWS access key id
   /xox[abprs]-[a-zA-Z0-9-]{10,}/, // Slack tokens
   /(?:gh[sour]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{22,})/, // GitHub tokens
+  /ghs_[0-9]{1,20}_[a-zA-Z0-9_.-]{30,}(?<!\.)/, // GitHub App stateless installation tokens, numeric app id
+  /ghs_(?=[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-])[a-zA-Z0-9_.-]{36,}(?<!\.)/, // the same with any app id
   /[rs]k_live_[a-zA-Z0-9]{24,}/, // Stripe live keys
 ];
 
