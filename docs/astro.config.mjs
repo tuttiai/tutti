@@ -82,6 +82,7 @@ export default defineConfig({
             { label: "RAG", slug: "voices/rag" },
             { label: "Knowledge", slug: "voices/knowledge" },
             { label: "Notion", slug: "voices/notion" },
+            { label: "Linear", slug: "voices/linear" },
             { label: "Realtime", slug: "voices/realtime" },
             { label: "MCP bridge", slug: "voices/mcp" },
           ],

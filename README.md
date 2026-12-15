@@ -143,6 +143,7 @@ for the latest published version.
 | [`@tuttiai/postgres`](voices/postgres) | 8 Postgres tools (query/execute + schema introspection) |
 | [`@tuttiai/stripe`](voices/stripe) | 27 Stripe tools (customers, payments, subs, invoices, balance) |
 | [`@tuttiai/sender`](voices/sender) | 14 Sender tools (subscribers, groups, campaigns; sending is gated) |
+| [`@tuttiai/linear`](voices/linear) | 9 Linear tools (search, read, create, update issues; comments, uploads, links) |
 | [`@tuttiai/notion`](voices/notion) | 8 Notion tools (search, read pages and databases, create, append, update, archive) |
 | [`@tuttiai/twitter`](voices/twitter) | 9 Twitter / X tools (tweets, threads, mentions, timeline) |
 

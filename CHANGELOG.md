@@ -4,6 +4,13 @@
 
 ### Added
 
+**`@tuttiai/linear`: search, file and update Linear issues.** An agent triaging support could reach Linear only through a generic MCP server, which cannot resolve names to ids or hand a screenshot saved by another voice to Linear without the bytes passing through the model. The new voice calls Linear's GraphQL API with `fetch` and adds no dependency beyond `zod`.
+
+- **Nine tools.** `search_issues`, `get_issue`, `list_labels` and `list_statuses` read; `create_issue`, `update_issue`, `add_comment`, `upload_file` and `attach_url` write and are `destructive`. Team keys, label names, status names, people and projects are resolved to ids inside the voice, and an unknown name is refused with the valid ones listed. `update_issue` adds and removes labels by name and replaces the whole set only through `set_labels`.
+- **`files_dir` hand-off.** `upload_file` takes a `path` that must resolve inside the `files_dir` option (traversal and symlink escape refused, size capped at 20 MiB by default and 100 MiB at most), asks Linear for a signed upload URL, `PUT`s the bytes there without the API key, and returns the asset URL and a markdown snippet. Without `files_dir` the tool returns an error saying so.
+- **Safe by default.** The key is `api_key`, falling back to `LINEAR_API_KEY` through `SecretsManager`, sent as the raw `Authorization` value, never followed across a redirect and scrubbed from every message. Results that carry issue text are wrapped with `PromptGuard`. 401, 403, 429 (`Retry-After`, or Linear's `RATELIMITED` code) and GraphQL errors come back as sentences with a fix hint.
+- **The stock image carries it** as a `linear` voice, taking `api_key`, `files_dir` and `max_upload_bytes`.
+
 **Cumulative usage on `turn:end` and the `turn_end` stream frame** (`types`, `core`, `server`). The `turn:end` event gains an optional `usage` (`TokenUsage`) holding the run's cumulative token usage up to and including that turn, and `POST /run/stream` sends it as `usage` on each `turn_end` frame, in the same shape and key names as `run_complete`. Before this, a stream cut off before `run_complete` (a client disconnect, an abort, a crash) reported nothing about what the run had consumed, so a consumer that bills per run under-counted. Additive only: no field renamed or removed, and a consumer that ignores `usage` sees no change. Read by tutti-app#385.
 
 ### Fixed
