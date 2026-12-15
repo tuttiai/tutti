@@ -31,3 +31,8 @@ export const userIdSchema = z
 export const cursorSchema = z
   .string()
   .regex(/^[A-Za-z0-9=_%+/.-]{1,500}$/, "must be a next_cursor value from an earlier result");
+
+/** A file ID such as F0123ABCD, as shown by list_messages and get_message. */
+export const fileIdSchema = z
+  .string()
+  .regex(/^F[A-Z0-9]{2,31}$/, "must be a file ID like F0123ABCD");

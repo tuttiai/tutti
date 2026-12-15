@@ -7,6 +7,20 @@ import {
   type SlackEventLike,
 } from "./socket-mode.js";
 
+/** Narrow shape of a file attached to a message, or returned by files.info. */
+export interface SlackFileLike {
+  id: string;
+  name?: string;
+  title?: string;
+  mimetype?: string;
+  filetype?: string;
+  size?: number;
+  mode?: string;
+  is_external?: boolean;
+  url_private?: string;
+  url_private_download?: string;
+}
+
 /** Narrow shape of a Slack message returned by conversations.history. */
 export interface SlackMessageLike {
   type?: string;
@@ -19,6 +33,7 @@ export interface SlackMessageLike {
   text?: string;
   edited?: { ts: string; user?: string };
   permalink?: string;
+  files?: SlackFileLike[];
 }
 
 /** Narrow shape of a channel returned by conversations.list / .info. */
@@ -142,6 +157,9 @@ export interface SlackClientLike {
   };
   team: {
     info(args?: { team?: string }): Promise<{ ok: boolean; team?: SlackTeamLike }>;
+  };
+  files: {
+    info(args: { file: string }): Promise<{ ok: boolean; file?: SlackFileLike }>;
   };
 }
 
@@ -441,7 +459,7 @@ export function createSlackClient(options: SlackClientOptions = {}): SlackClient
     return {
       kind: "missing",
       message:
-        "Slack voice is not configured. Set SLACK_BOT_TOKEN to a bot user token (xoxb-...) from https://api.slack.com/apps. The app must be installed to the target workspace with at least these scopes: channels:read, channels:history, chat:write, reactions:write, users:read, team:read; add groups:read + groups:history for private channels and im:write for DMs.",
+        "Slack voice is not configured. Set SLACK_BOT_TOKEN to a bot user token (xoxb-...) from https://api.slack.com/apps. The app must be installed to the target workspace with at least these scopes: channels:read, channels:history, chat:write, reactions:write, users:read, team:read; add files:read to read attachments, groups:read + groups:history for private channels and im:write for DMs.",
     };
   }
 

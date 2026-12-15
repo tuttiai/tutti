@@ -126,16 +126,17 @@ function slackErr(code: string, status?: number): Error {
 // ---------------------------------------------------------------------------
 
 describe("SlackVoice", () => {
-  it("exposes 11 tools and required_permissions=['network']", () => {
+  it("exposes 12 tools and required_permissions=['network']", () => {
     const voice = new SlackVoice({ token: "xoxb-fake", clientFactory: () => makeMockClient() });
     expect(voice.name).toBe("slack");
     expect(voice.required_permissions).toEqual(["network"]);
-    expect(voice.tools).toHaveLength(11);
+    expect(voice.tools).toHaveLength(12);
     const names = voice.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         "add_reaction",
         "delete_message",
+        "get_file",
         "get_message",
         "get_workspace_info",
         "list_channels",
