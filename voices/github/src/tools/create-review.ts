@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Octokit } from "@octokit/rest";
+import { SecretsManager } from "@tuttiai/core";
 import type { Tool } from "@tuttiai/types";
 import { ghErrorMessage, httpStatus } from "../utils/format.js";
 import { planComments, withMovedComments, type CommentPlan } from "../utils/review-comments.js";
@@ -40,6 +41,14 @@ const parameters = z.object({
     .min(1)
     .optional()
     .describe("The head SHA you reviewed. Pins the review to it; defaults to the current head."),
+  expected_head_sha: z
+    .string()
+    .min(7)
+    .optional()
+    .describe(
+      "The head SHA you reviewed, full or at least 7 characters. If the pull request's head has moved since, nothing " +
+        "is posted and the error names the new head. Also pins the review to that commit unless commit_id is given.",
+    ),
   comments: z
     .array(comment)
     .max(50)
@@ -52,6 +61,24 @@ const parameters = z.object({
 
 type Input = z.infer<typeof parameters>;
 type Review = Awaited<ReturnType<Octokit["pulls"]["createReview"]>>["data"];
+
+/** Whether the head is still the one the reviewer read: the full SHA to pin to, or why nothing is posted. */
+type HeadCheck = { ok: true; sha: string | undefined } | { ok: false; message: string };
+
+// Read only when expected_head_sha is given, so a call without it makes the same requests as before.
+async function checkHead(octokit: Octokit, input: Input): Promise<HeadCheck> {
+  const expected = input.expected_head_sha;
+  if (expected === undefined) return { ok: true, sha: undefined };
+  const { data: pr } = await octokit.pulls.get({ owner: input.owner, repo: input.repo, pull_number: input.pr_number });
+  const head = pr.head.sha;
+  if (head.toLowerCase().startsWith(expected.toLowerCase())) return { ok: true, sha: head };
+  return {
+    ok: false,
+    message:
+      `[409] Did not post the review on PR #${input.pr_number} in ${input.owner}/${input.repo}: its head is no longer ` +
+      `${expected}. It is now ${head}.\nRead the new head with get_pull_request and review what it added before posting.`,
+  };
+}
 
 function describeFailure(error: unknown, input: Input): string {
   const where = input.owner + "/" + input.repo;
@@ -112,6 +139,10 @@ async function submit(octokit: Octokit, input: Input, plan: CommentPlan): Promis
  * connection's account is not the author, which is why it gates on approval;
  * GitHub itself refuses an account approving its own pull request.
  *
+ * With `expected_head_sha` it first reads the pull request and posts nothing
+ * if the head has moved, in the same words `merge_pull_request` uses, so a
+ * review written against one commit is never given on commits pushed since.
+ *
  * Marked `destructive` so it gates on human approval by default.
  *
  * @param octokit - Authenticated Octokit client.
@@ -127,10 +158,13 @@ export function createCreateReviewTool(octokit: Octokit): Tool<Input> {
     destructive: true,
     execute: async (input) => {
       try {
+        const head = await checkHead(octokit, input);
+        if (!head.ok) return { content: SecretsManager.redact(head.message), is_error: true };
+        const pinned = input.commit_id === undefined && head.sha !== undefined ? { ...input, commit_id: head.sha } : input;
         const pr = { owner: input.owner, repo: input.repo, pull_number: input.pr_number };
         const wanted = input.comments ?? [];
         const plan = wanted.length === 0 ? { inline: [], moved: [] } : await planComments(octokit, pr, wanted);
-        const [review, posted] = await submit(octokit, input, plan);
+        const [review, posted] = await submit(octokit, pinned, plan);
         const lines = [
           `Submitted a ${review.state.toLowerCase().replace(/_/g, " ")} review on pull request #${input.pr_number}`,
           `Commit: ${review.commit_id ?? "current head"}`,
