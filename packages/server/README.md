@@ -173,6 +173,7 @@ that voice's own `.strict()` config schema, credentials included:
 | `rag` | `network` | `embeddings.api_key` |
 | `knowledge` | `network` | `token`, beside the service `url` |
 | `notion` | `network` | `token` |
+| `linear` | `network`, plus `filesystem` when `files_dir` is set | `api_key` |
 | `mcp` | `network` | none; `server` is a command the image runs |
 | `playwright` | `network`, `browser` | none |
 | `filesystem` | `filesystem` | none |
