@@ -13,6 +13,8 @@ It can read CI on a pull request too: `list_pull_request_checks` reports every c
 
 And it can keep a pull request moving without a person: `edit_file` changes part of a file without the agent holding all of it, `update_pull_request` and `mark_ready_for_review` tidy the PR, `update_pull_request_branch` brings it up to date with its base, `rerun_workflow_job` retries a failed or cancelled CI job, `get_commit` shows what one commit did, and `create_review` records a reviewer's verdict on GitHub. Every one that writes is marked `destructive: true`.
 
+A reviewer can also follow up on its own earlier review rather than starting again on every push: `get_review` reads back a review's body, `list_review_threads` shows each thread on the diff with its replies and whether it is resolved or outdated, `reply_to_review_comment` answers in a thread, and `resolve_review_thread` closes or reopens one. The two that write are marked `destructive: true`.
+
 ## Installation
 
 ```bash
@@ -70,7 +72,11 @@ new GitHubVoice({ token: "ghp_..." })
 | `update_pull_request` | Change a PR's title or description (destructive) | `owner`, `repo`, `pr_number`, `title`, `body` |
 | `update_pull_request_branch` | Merge the base into a PR's branch (destructive) | `owner`, `repo`, `pr_number`, `expected_head_sha` |
 | `mark_ready_for_review` | Take a draft PR out of draft (destructive) | `owner`, `repo`, `pr_number` |
-| `create_review` | Approve, request changes or comment, with optional line comments (destructive) | `owner`, `repo`, `pr_number`, `event`, `body`, `commit_id`, `comments` |
+| `create_review` | Approve, request changes or comment, with optional line comments (destructive) | `owner`, `repo`, `pr_number`, `event`, `body`, `commit_id`, `expected_head_sha`, `comments` |
+| `get_review` | Read one review's state, author, commit and body | `owner`, `repo`, `pr_number`, `review_id` |
+| `list_review_threads` | List the review threads on a PR's diff, with their replies | `owner`, `repo`, `pr_number`, `author`, `include_resolved` |
+| `reply_to_review_comment` | Reply in a review thread (destructive) | `owner`, `repo`, `pr_number`, `comment_id`, `body` |
+| `resolve_review_thread` | Resolve or reopen a review thread (destructive) | `thread_id`, `resolved` |
 | `get_file_contents` | Get a file, one page at a time | `owner`, `repo`, `path`, `ref`, `offset`, `limit` |
 | `search_code` | Search code across GitHub | `query`, `limit` |
 | `list_repositories` | List repos for a user/org | `owner`, `type`, `limit` |
@@ -178,6 +184,54 @@ Takes the `check_run_id` from `list_pull_request_checks`, which for GitHub Actio
 `event` is `APPROVE`, `REQUEST_CHANGES` or `COMMENT`, and `body` is required. An approval counts towards a repository's required reviews wherever the connection's account is not the pull request's author; GitHub refuses an account approving or requesting changes on its own pull request, and the tool then points at `COMMENT`.
 
 `comments` (up to 50) puts each finding on the line it is about instead of in the body. Each takes `path`, `line` (the file's own line number, not a position in the diff), an optional `start_line` for a range, `side` (`RIGHT`, the default, for the new version of the file; `LEFT` for a removed line) and `body`. GitHub refuses a whole review over one comment on a line the pull request did not change, so the tool first checks every comment against the pull request's diff and moves any that would not land into the body, under a heading and with its file and line. If GitHub still refuses a line, it posts once more with every comment in the body. The result says how many went on the diff and how many were moved.
+
+`expected_head_sha` (the full SHA, or at least its first 7 characters) makes the tool read the pull request first. If its head is no longer that commit, nothing is posted and the error names the new head, in the same words `merge_pull_request` uses, so a review written against one commit is never given on commits pushed since. When the head matches, the review is pinned to it unless `commit_id` says otherwise. Without it the tool makes the same requests as before.
+
+### get_review
+
+| Input | Type | Default | Description |
+| ----- | ---- | ------- | ----------- |
+| `owner` | `string` | - | Repository owner |
+| `repo` | `string` | - | Repository name |
+| `pr_number` | `number` | - | Pull request number |
+| `review_id` | `number` | - | The review's id, as `get_pull_request` lists it |
+
+Returns the review's state, author, the commit it was given on, when it was submitted, its URL and its body, trimmed to 2,000 characters with a note when it was cut. `get_pull_request` lists reviews without their bodies; this is how a reviewer reads back a marker it wrote at the top of its own review, such as the head it reviewed. Read-only.
+
+### list_review_threads
+
+| Input | Type | Default | Description |
+| ----- | ---- | ------- | ----------- |
+| `owner` | `string` | - | Repository owner |
+| `repo` | `string` | - | Repository name |
+| `pr_number` | `number` | - | Pull request number |
+| `author` | `string?` | - | Only threads whose first comment this login wrote. Case and a `[bot]` suffix are ignored |
+| `include_resolved` | `boolean` | `true` | `false` leaves resolved threads out |
+
+For each thread: its `thread_id` (for `resolve_review_thread`) and its first comment's `comment_id` (for `reply_to_review_comment`), the file, the current line and the original line, the commit the first comment was written on (7 characters), whether the thread is resolved and whether it is outdated, then the first comment's author and body and each reply's author and body. A first comment is trimmed at 400 characters and a reply at 300, each with a note when it was cut; a thread with more than 20 comments says how many replies were not read.
+
+It reads the newest threads first, 50 a request, and stops after 200. When the pull request has more, the result says how many of the oldest were not read. `author` and `include_resolved` filter what was read. Uses the GraphQL API, because REST has no notion of a thread. Read-only.
+
+### reply_to_review_comment
+
+| Input | Type | Default | Description |
+| ----- | ---- | ------- | ----------- |
+| `owner` | `string` | - | Repository owner |
+| `repo` | `string` | - | Repository name |
+| `pr_number` | `number` | - | Pull request number |
+| `comment_id` | `number` | - | A thread's `comment_id` from `list_review_threads`: its first comment |
+| `body` | `string` | - | The reply (Markdown) |
+
+Posts the reply in the thread and returns its URL. GitHub takes a reply only to a thread's first comment. A comment that has gone, deleted or on another pull request, comes back as an error that names it and says to list the threads again.
+
+### resolve_review_thread
+
+| Input | Type | Default | Description |
+| ----- | ---- | ------- | ----------- |
+| `thread_id` | `string` | - | A `thread_id` from `list_review_threads` |
+| `resolved` | `boolean` | - | `true` resolves the thread, `false` reopens it |
+
+Uses GraphQL's `resolveReviewThread` or `unresolveReviewThread`. A permission refusal says the token needs pull request write access (`Pull requests: Read and write` on a fine-grained token or GitHub App, or the `repo` scope on a classic token); a rate limit is reported as one, not as a permission problem.
 
 ### search_code
 

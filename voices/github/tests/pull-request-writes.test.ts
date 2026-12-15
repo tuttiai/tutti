@@ -331,6 +331,48 @@ describe("create_review", () => {
     });
   });
 
+  describe("expected_head_sha", () => {
+    const head = "abc1234def5678abc1234def5678abc1234def56";
+    const posted = { data: { state: "COMMENTED", commit_id: head, html_url: "u" } };
+
+    it("posts nothing and names the current head when the head has moved", async () => {
+      octokit.pulls.get.mockResolvedValue({ data: { head: { sha: head } } });
+      const result = await run({ event: "COMMENT", expected_head_sha: "0011223", comments: [{ path: "src/a.ts", line: 11, body: "x" }] });
+      expect(octokit.pulls.get).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 7 });
+      expect(octokit.pulls.createReview).not.toHaveBeenCalled();
+      expect(octokit.paginate).not.toHaveBeenCalled();
+      expect(result.is_error).toBe(true);
+      expect(result.content).toContain("[409] Did not post the review on PR #7 in o/r: its head is no longer 0011223.");
+      expect(result.content).toContain(`It is now ${head}.`);
+      expect(result.content).toContain("get_pull_request");
+    });
+
+    it("pins the review to the full head it checked, from a short SHA", async () => {
+      octokit.pulls.get.mockResolvedValue({ data: { head: { sha: head } } });
+      octokit.pulls.createReview.mockResolvedValue(posted);
+      await run({ event: "COMMENT", expected_head_sha: "ABC1234" });
+      expect(octokit.pulls.createReview).toHaveBeenCalledWith(expect.objectContaining({ commit_id: head }));
+    });
+
+    it("keeps a commit_id given alongside it", async () => {
+      octokit.pulls.get.mockResolvedValue({ data: { head: { sha: head } } });
+      octokit.pulls.createReview.mockResolvedValue(posted);
+      await run({ event: "COMMENT", expected_head_sha: head, commit_id: "older" });
+      expect(octokit.pulls.createReview).toHaveBeenCalledWith(expect.objectContaining({ commit_id: "older" }));
+    });
+
+    it("reads no pull request when it is not given", async () => {
+      octokit.pulls.createReview.mockResolvedValue(posted);
+      await run({ event: "COMMENT" });
+      expect(octokit.pulls.get).not.toHaveBeenCalled();
+    });
+
+    it("refuses a SHA shorter than 7 characters", () => {
+      const t = createCreateReviewTool(asOctokit());
+      expect(() => t.parameters.parse({ owner: "o", repo: "r", pr_number: 7, event: "COMMENT", body: "x", expected_head_sha: "abc" })).toThrow();
+    });
+  });
+
   it("is marked destructive", () => {
     expect(createCreateReviewTool(asOctokit()).destructive).toBe(true);
   });
