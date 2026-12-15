@@ -1,25 +1,47 @@
-/** Rewrite `input` with `step` until it stops changing, so a tag rebuilt by a removal is removed too. */
-function untilStable(input: string, step: (s: string) => string): string {
-  let current = input;
-  for (;;) {
-    const next = step(current);
-    if (next === current) return current;
-    current = next;
-  }
+/** Maps a tag's lowercase name (`p`, `/p`, `w:tab`) to the text that stands in for it. */
+export type TagReplacer = (name: string) => string;
+
+const NAME_END = /[\s/>]/;
+
+/** The lowercase tag name starting at `from` (just after `<`), keeping a leading `/`. */
+function tagName(input: string, from: number): string {
+  let end = from + (input[from] === "/" ? 1 : 0);
+  while (end < input.length && !NAME_END.test(input.charAt(end))) end += 1;
+  return input.slice(from, end).toLowerCase();
 }
 
 /**
  * Remove every tag from markup, leaving text.
  *
- * Removal repeats until nothing changes, so `<scr<script>ipt>` cannot leave a tag behind
- * by joining the pieces around a removed one. A `<` that never closes (a truncated file) is
- * dropped with the rest of the line, so no `<tag` survives as markup. `<script>` and `<style>`
- * blocks go with their contents.
+ * One scan over the characters, with no replace to repeat: everything from a `<` to the next
+ * `>` is dropped and only characters outside tags are kept, so the output never holds a `<` and
+ * removing one tag cannot join its neighbours into another (`<scr<script>ipt>` leaves `ipt>`).
+ * A `<` that never closes (a truncated file) drops the rest. `<script>` and `<style>` go with
+ * their contents. `stand_in` supplies text for tags that mean a break or tab.
  */
-export function stripTags(input: string): string {
-  const blocks = untilStable(input, (s) => s.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ""));
-  const tags = untilStable(blocks, (s) => s.replace(/<[^<>]*>/g, ""));
-  return tags.replace(/<[^>]*$/, "").replace(/</g, "");
+export function stripTags(input: string, stand_in: TagReplacer = () => ""): string {
+  const lower = input.toLowerCase();
+  let out = "";
+  let i = 0;
+  while (i < input.length) {
+    if (input[i] !== "<") {
+      out += input.charAt(i);
+      i += 1;
+      continue;
+    }
+    const name = tagName(input, i + 1);
+    const close = input.indexOf(">", i);
+    if (name === "script" || name === "style") {
+      const shut = lower.indexOf(`</${name}`, i);
+      const after = shut < 0 ? -1 : input.indexOf(">", shut);
+      i = after < 0 ? input.length : after + 1;
+      continue;
+    }
+    if (close < 0) break;
+    out += stand_in(name);
+    i = close + 1;
+  }
+  return out;
 }
 
 const ENTITIES = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["nbsp", " "]]);

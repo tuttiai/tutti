@@ -37,10 +37,13 @@ function header(file: SlackFileLike, size: number): string {
   return `${UNTRUSTED_NOTICE}\nFile ${file.id}: ${name} (${file.mimetype ?? file.filetype ?? "unknown type"}, ${formatBytes(size)})`;
 }
 
+/** Tags that end a line when markup is shown as text. */
+const BREAKS = new Set(["br", "/p", "/div", "/li", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6"]);
+
 /** Strip markup from Slack posts and HTML files, which are shown as text. */
 function htmlToText(html: string): string {
-  const breaks = html.replace(/<(?:br|\/p|\/div|\/li|\/h\d)\s*\/?>/gi, "\n");
-  return decodeEntities(stripTags(breaks)).replace(/\n{3,}/g, "\n\n").trim();
+  const text = stripTags(html, (name) => (BREAKS.has(name) ? "\n" : ""));
+  return decodeEntities(text).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** Present the downloaded bytes by kind. `where` is the saved path line, or an empty string. */

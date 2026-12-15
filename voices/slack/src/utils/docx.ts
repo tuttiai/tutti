@@ -44,13 +44,12 @@ function findEntry(buf: Buffer, name: string): { method: number; size: number; o
   return undefined;
 }
 
+const STAND_INS = new Map([["w:tab", "\t"], ["w:br", "\n"], ["w:cr", "\n"], ["/w:p", "\n"]]);
+
 /** Turn WordprocessingML into plain text: paragraphs become lines, tabs and breaks survive, tags go. */
 function xmlToText(xml: string): string {
-  const marked = xml
-    .replace(/<w:tab\s*\/>/g, "\t")
-    .replace(/<w:(?:br|cr)\s*\/>/g, "\n")
-    .replace(/<\/w:p>/g, "\n");
-  return decodeEntities(stripTags(marked)).replace(/\n{3,}/g, "\n\n").trim();
+  const text = stripTags(xml, (name) => STAND_INS.get(name) ?? "");
+  return decodeEntities(text).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**
