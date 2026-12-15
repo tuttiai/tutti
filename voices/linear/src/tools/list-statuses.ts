@@ -3,7 +3,7 @@ import type { Tool } from "@tuttiai/types";
 
 import type { LinearClient } from "../client.js";
 import { TEAM_STATES } from "../documents.js";
-import { failure, untrusted } from "../utils/format.js";
+import { failure, asJson } from "../utils/format.js";
 import { StatesSchema } from "../utils/schemas.js";
 
 const parameters = z.object({ team: z.string().min(1).max(20).describe("Team key, such as PAT.") }).strict();
@@ -24,7 +24,7 @@ export function createListStatusesTool(client: LinearClient): Tool<z.infer<typeo
       if (!answer.ok) return failure(answer.message);
       const states = [...answer.data.workflowStates.nodes].sort((a, b) => a.position - b.position);
       if (states.length === 0) return failure(`No workflow states found for team "${input.team}". Check the team key.`);
-      return untrusted("list_statuses", states.map((s) => ({ name: s.name, type: s.type })));
+      return asJson(states.map((s) => ({ name: s.name, type: s.type })));
     },
   };
 }

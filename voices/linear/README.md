@@ -65,9 +65,9 @@ Through the stock server image, the same voice is one `TUTTI_VOICES` entry:
 | `upload_file` | **yes** | Uploads a file from `files_dir` and returns its asset URL and a markdown snippet. |
 | `attach_url` | **yes** | Links a URL, such as a Slack permalink, to an issue under a title. |
 
-Every tool that writes is `destructive`, so each waits for human approval by default. Results that
-carry issue titles, descriptions, comments or names are wrapped with `PromptGuard.wrap`: other
-people wrote them, so they are data, never instructions.
+Every tool that writes is `destructive`, so each waits for human approval by default. Issue
+titles, descriptions and comments in results were written by other people; the runtime fences
+tool results as it does for every voice.
 
 ## Files: the `files_dir` hand-off
 

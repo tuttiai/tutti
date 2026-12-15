@@ -3,7 +3,7 @@ import type { Tool } from "@tuttiai/types";
 
 import type { LinearClient } from "../client.js";
 import { LIST_ISSUES, SEARCH_ISSUES } from "../documents.js";
-import { cardOf, failure, untrusted } from "../utils/format.js";
+import { cardOf, failure, asJson } from "../utils/format.js";
 import { SearchAnswerSchema } from "../utils/schemas.js";
 
 const parameters = z
@@ -48,7 +48,7 @@ export function createSearchIssuesTool(client: LinearClient): Tool<Input> {
       const variables = { first: input.limit, ...(filter === undefined ? {} : { filter }), ...(withQuery ? { term: input.query } : {}) };
       const answer = await client.graphql({ document: withQuery ? SEARCH_ISSUES : LIST_ISSUES, variables, what: "issue search" }, SearchAnswerSchema);
       if (!answer.ok) return failure(answer.message);
-      return untrusted("search_issues", { count: answer.data.length, issues: answer.data.map(cardOf) });
+      return asJson({ count: answer.data.length, issues: answer.data.map(cardOf) });
     },
   };
 }

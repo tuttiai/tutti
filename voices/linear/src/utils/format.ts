@@ -1,4 +1,3 @@
-import { PromptGuard } from "@tuttiai/core";
 import type { ToolResult } from "@tuttiai/types";
 
 import type { IssueCard } from "./schemas.js";
@@ -15,15 +14,14 @@ export function truncate(text: string, limit: number): string {
 }
 
 /**
- * A successful result whose text carries issue titles, descriptions, comments or names that
- * other people wrote. Wrapped so the model reads it as data.
+ * A successful result carrying structured data, as indented JSON. The runtime fences every tool
+ * result once, as it does for the other voices, so the voice does not wrap it again.
  *
- * @param tool - The tool's name, shown in the wrapper.
- * @param value - What to show; serialised as indented JSON.
+ * @param value - What to show.
  * @returns The tool result.
  */
-export function untrusted(tool: string, value: unknown): ToolResult {
-  return { content: PromptGuard.wrap(`linear.${tool}`, JSON.stringify(value, null, 2)) };
+export function asJson(value: unknown): ToolResult {
+  return { content: JSON.stringify(value, null, 2) };
 }
 
 /**

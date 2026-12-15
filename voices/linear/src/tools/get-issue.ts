@@ -3,7 +3,7 @@ import type { Tool } from "@tuttiai/types";
 
 import type { LinearClient } from "../client.js";
 import { GET_ISSUE } from "../documents.js";
-import { failure, truncate, untrusted } from "../utils/format.js";
+import { failure, truncate, asJson } from "../utils/format.js";
 import { IssueDetailSchema } from "../utils/schemas.js";
 
 const parameters = z
@@ -29,7 +29,7 @@ export function createGetIssueTool(client: LinearClient): Tool<z.infer<typeof pa
       const answer = await client.graphql({ document: GET_ISSUE, variables: { id: input.issue, comments: input.comments }, what: `issue ${input.issue}` }, IssueDetailSchema);
       if (!answer.ok) return failure(answer.message);
       const i = answer.data.issue;
-      return untrusted("get_issue", {
+      return asJson({
         identifier: i.identifier, title: i.title, url: i.url, team: `${i.team.key} (${i.team.name})`,
         state: `${i.state.name} (${i.state.type})`, priority: i.priority,
         labels: i.labels.nodes.map((l) => l.name), assignee: i.assignee?.name ?? null,
