@@ -1,5 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 
+import { decodeEntities, stripTags } from "./markup.js";
+
 /** Entries a .docx may hold before it is refused. A real one has a few dozen. */
 const MAX_ENTRIES = 2000;
 
@@ -42,24 +44,13 @@ function findEntry(buf: Buffer, name: string): { method: number; size: number; o
   return undefined;
 }
 
-const ENTITIES = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"]]);
-
 /** Turn WordprocessingML into plain text: paragraphs become lines, tabs and breaks survive, tags go. */
 function xmlToText(xml: string): string {
-  return xml
+  const marked = xml
     .replace(/<w:tab\s*\/>/g, "\t")
     .replace(/<w:(?:br|cr)\s*\/>/g, "\n")
-    .replace(/<\/w:p>/g, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
-      if (body.startsWith("#")) {
-        const code = body[1]?.toLowerCase() === "x" ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
-        return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
-      }
-      return ENTITIES.get(body.toLowerCase()) ?? whole;
-    })
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .replace(/<\/w:p>/g, "\n");
+  return decodeEntities(stripTags(marked)).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**

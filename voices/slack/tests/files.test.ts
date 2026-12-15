@@ -405,3 +405,38 @@ describe("SlackVoice contract", () => {
     expect(() => SlackVoiceConfigSchema.parse({ files_dir: "" })).toThrow();
   });
 });
+
+describe("markup stripping", () => {
+  const hostile = [
+    "<scr<script>ipt>alert(1)</script>",
+    "<<script>script>alert(1)<</script>/script>",
+    "text <script",
+    "text <img src=x onerror=alert(1)",
+  ];
+
+  it("leaves no tag in an HTML file however it is nested or truncated", async () => {
+    for (const body of hostile) {
+      const r = await run(slackFile({ name: "p", mimetype: "text/html", filetype: "space", size: body.length }), body);
+      const shown = r.content.split("\n").slice(2).join("\n");
+      expect(shown).not.toMatch(/<\s*\/?\s*(script|img)/i);
+      expect(shown).not.toContain("<");
+    }
+  });
+
+  it("leaves no tag in a docx either", () => {
+    for (const body of hostile) {
+      const zip = makeZip({ "word/document.xml": body });
+      const r = extractDocxText(zip);
+      expect(r.ok && r.text.includes("<")).toBe(false);
+    }
+  });
+
+  it("decodes &amp; last, so &amp;lt;script&amp;gt; stays text and never becomes a tag", async () => {
+    const body = "&amp;lt;script&amp;gt;";
+    const r = await run(slackFile({ name: "p", mimetype: "text/html", filetype: "space", size: body.length }), body);
+    expect(r.content).toContain("&lt;script&gt;");
+    expect(r.content).not.toContain("<script");
+    const zip = extractDocxText(makeZip({ "word/document.xml": `<w:t>${body}</w:t>` }));
+    expect(zip).toEqual({ ok: true, text: "&lt;script&gt;" });
+  });
+});

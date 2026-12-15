@@ -7,6 +7,7 @@ import { extractDocxText } from "../utils/docx.js";
 import { saveToFilesDir } from "../utils/file-save.js";
 import { formatBytes, slackErrorMessage, truncate } from "../utils/format.js";
 import { guardClient } from "../utils/guard.js";
+import { decodeEntities, stripTags } from "../utils/markup.js";
 import { UNTRUSTED_NOTICE } from "../utils/render.js";
 import { fileIdSchema } from "../utils/schemas.js";
 import { downloadSlackFile, isSlackFileUrl, overCap, type SlackFetch } from "../utils/slack-download.js";
@@ -38,16 +39,8 @@ function header(file: SlackFileLike, size: number): string {
 
 /** Strip markup from Slack posts and HTML files, which are shown as text. */
 function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<(?:br|\/p|\/div|\/li|\/h\d)\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const breaks = html.replace(/<(?:br|\/p|\/div|\/li|\/h\d)\s*\/?>/gi, "\n");
+  return decodeEntities(stripTags(breaks)).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** Present the downloaded bytes by kind. `where` is the saved path line, or an empty string. */
