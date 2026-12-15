@@ -11,7 +11,7 @@ export default defineConfig({
       reportsDirectory: "./coverage",
       // Only the modules with runtime code; the rest of the package is
       // type declarations, which v8 coverage cannot measure.
-      include: ["src/cost-api.ts", "src/interrupts-api.ts"],
+      include: ["src/cost-api.ts", "src/interrupts-api.ts", "src/media.ts"],
       exclude: ["dist/**", "**/*.d.ts"],
       thresholds: {
         lines: 90,

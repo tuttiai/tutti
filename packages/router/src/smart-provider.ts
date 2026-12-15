@@ -17,6 +17,7 @@ import type {
 import { assertValidConfig, safeNotify } from "./config-schema.js";
 import { HeuristicClassifier } from "./heuristic.js";
 import { LLMClassifier } from "./llm-classifier.js";
+import { skipMedia } from "./skip-media.js";
 import type {
   Classifier,
   ClassifierContext,
@@ -227,7 +228,7 @@ export class SmartProvider implements LLMProvider {
 
   private estimateInputTokens(req: ChatRequest): number {
     const txt = req.messages
-      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content, skipMedia)))
       .join(" ");
     return Math.ceil(txt.length / 4);
   }

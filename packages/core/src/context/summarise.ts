@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatRequest, ChatResponse, ContentBlock } from "@tuttiai/types";
+import { textSafeMessage } from "./media.js";
 
 const SUMMARY_SYSTEM = `You compress an agent's working history so it can carry on without it.
 Write a summary of the transcript you are given, for the agent itself to read. Keep:
@@ -44,7 +45,7 @@ export async function summariseHistory(
   cut: number,
   chat: (request: Omit<ChatRequest, "model">) => Promise<ChatResponse>,
 ): Promise<ChatResponse> {
-  const transcript = messages.slice(1, cut).map((m) => JSON.stringify(m)).join("\n");
+  const transcript = messages.slice(1, cut).map((m) => JSON.stringify(textSafeMessage(m))).join("\n");
   const response = await chat({
     system: SUMMARY_SYSTEM,
     messages: [{ role: "user", content: `Transcript, one message per line:\n\n${transcript}\n\nWrite the summary.` }],

@@ -1,5 +1,7 @@
 import type { ChatMessage, ContentBlock, ToolResultBlock } from "@tuttiai/types";
 
+import { dropMedia, mediaChars } from "./media.js";
+
 /** Roughly how many characters one token covers, for estimating without a tokenizer. */
 const CHARS_PER_TOKEN = 4;
 
@@ -23,8 +25,24 @@ const KEPT_TAIL_CHARS = 160;
  */
 export function estimateTokens(messages: readonly ChatMessage[]): number {
   let chars = 0;
-  for (const message of messages) chars += JSON.stringify(message.content).length;
+  for (const message of messages) chars += contentChars(message.content);
   return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+
+/** A message's size in characters, counting an image or PDF by what it costs a model, not by its base64. */
+function contentChars(content: string | ContentBlock[]): number {
+  if (typeof content === "string") return JSON.stringify(content).length;
+  let chars = 2;
+  for (const block of content) {
+    if (block.type !== "tool_result" || block.media === undefined) {
+      chars += JSON.stringify(block).length + 1;
+      continue;
+    }
+    const { media, ...text } = block;
+    chars += JSON.stringify(text).length + 1;
+    for (const m of media) chars += mediaChars(m);
+  }
+  return chars;
 }
 
 /**
@@ -76,12 +94,19 @@ export function trimToolResults(messages: ChatMessage[], keep_recent: number, ke
     for (const block of [...message.content].reverse()) {
       if (block.type !== "tool_result") { blocks.unshift(block); continue; }
       seen++;
-      const short = seen > keep_recent && !block.content.includes(TRIM_NOTE) &&
-        block.content.length > keep_chars + KEPT_TAIL_CHARS + TRIM_NOTE.length + 2;
-      if (!short) { blocks.unshift(block); continue; }
-      const content = `${block.content.slice(0, keep_chars)}\n${TRIM_NOTE}\n${block.content.slice(-KEPT_TAIL_CHARS)}`;
-      removed += block.content.length - content.length;
-      blocks.unshift({ ...block, content });
+      let current: ToolResultBlock = block;
+      if (seen > keep_recent && block.media !== undefined) {
+        // Media goes from every older result, whatever its text length, or a long run re-sends each screenshot.
+        removed += block.media.reduce((n, m) => n + m.data.length, 0);
+        current = dropMedia(block);
+        changed = true;
+      }
+      const short = seen > keep_recent && !current.content.includes(TRIM_NOTE) &&
+        current.content.length > keep_chars + KEPT_TAIL_CHARS + TRIM_NOTE.length + 2;
+      if (!short) { blocks.unshift(current); continue; }
+      const content = `${current.content.slice(0, keep_chars)}\n${TRIM_NOTE}\n${current.content.slice(-KEPT_TAIL_CHARS)}`;
+      removed += current.content.length - content.length;
+      blocks.unshift({ ...current, content });
       changed = true;
     }
     if (changed) messages.splice(i, 1, { ...message, content: blocks });

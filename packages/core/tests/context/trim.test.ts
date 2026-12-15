@@ -95,3 +95,41 @@ describe("trimToolResults", () => {
     expect(JSON.stringify(original)).toContain("a".repeat(1000));
   });
 });
+
+describe("media in tool results", () => {
+  const image = { type: "image" as const, media_type: "image/png" as const, data: "A".repeat(40_000) };
+  const withShot = (id: string): ToolResultBlock => ({ ...result(id, "short"), media: [image] });
+
+  function shots(n: number): ChatMessage[] {
+    const messages: ChatMessage[] = [{ role: "user", content: "Task" }];
+    for (let i = 0; i < n; i++) messages.push({ role: "user", content: [withShot(`t${String(i)}`)] });
+    return messages;
+  }
+
+  function mediaCount(messages: ChatMessage[]): number {
+    return messages.filter((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result" && b.media !== undefined)).length;
+  }
+
+  it("drops media from older results even when their text is short, and keeps the recent ones", () => {
+    const messages = shots(4);
+    const removed = trimToolResults(messages, 1, 100);
+    expect(mediaCount(messages)).toBe(1);
+    expect(removed).toBe(3 * 40_000);
+    expect(resultAt(messages, 1)).toContain("Removed to save context: [image image/png");
+    expect(resultAt(messages, 1)).not.toContain("AAAA");
+  });
+
+  it("does nothing the second time", () => {
+    const messages = shots(3);
+    trimToolResults(messages, 1, 100);
+    const before = JSON.stringify(messages);
+    expect(trimToolResults(messages, 1, 100)).toBe(0);
+    expect(JSON.stringify(messages)).toBe(before);
+  });
+
+  it("estimates an image by its cost to the model, not its base64 length", () => {
+    const tokens = estimateTokens(shots(1));
+    expect(tokens).toBeGreaterThan(1600);
+    expect(tokens).toBeLessThan(2000);
+  });
+});

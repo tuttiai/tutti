@@ -16,6 +16,7 @@ import {
   type InterruptStore,
 } from "@tuttiai/core";
 import type { AgentConfig, Tool, ToolContext, ToolResult } from "@tuttiai/types";
+import { toToolEndResult } from "@tuttiai/types";
 
 import type { RealtimeClient } from "./client.js";
 import {
@@ -74,7 +75,7 @@ export async function runCall(
       type: "tool:end",
       agent_name: ctx.agent_name,
       tool_name: tool.name,
-      result,
+      result: toToolEndResult(result),
     });
     sendResult(ctx.client, call.call_id, guardResult(tool.name, result.content, ctx));
   } catch (err) {

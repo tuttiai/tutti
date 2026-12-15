@@ -106,3 +106,17 @@ export type {
   InterruptWire,
   InterruptsPendingResponse,
 } from "./interrupts-api.js";
+
+export {
+  ToolResultImageTypeSchema,
+  ToolResultImageSchema,
+  ToolResultDocumentSchema,
+  ToolResultMediaSchema,
+  base64Bytes,
+  summariseToolResultMedia,
+  describeToolResultMedia,
+  formatBytes,
+  toToolEndResult,
+} from "./media.js";
+
+export type { ToolResultMedia, ToolResultMediaSummary, ToolEndResult } from "./media.js";

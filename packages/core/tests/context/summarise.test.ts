@@ -97,3 +97,14 @@ describe("compactContext", () => {
     expect(JSON.stringify(messages)).toBe(before);
   });
 });
+
+describe("summary transcript and media", () => {
+  it("summarises media rather than sending its base64 to the summary call", async () => {
+    const { textSafeMessage } = await import("../../src/context/media.js");
+    const message = { role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: "t", content: "x", media: [{ type: "image" as const, media_type: "image/png" as const, data: "QUJD" }] }] };
+    const text = JSON.stringify(textSafeMessage(message));
+    expect(text).not.toContain("QUJD");
+    expect(text).toContain('"bytes":3');
+    expect(textSafeMessage({ role: "user", content: "hi" })).toEqual({ role: "user", content: "hi" });
+  });
+});
