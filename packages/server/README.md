@@ -174,6 +174,7 @@ that voice's own `.strict()` config schema, credentials included:
 | `knowledge` | `network` | `token`, beside the service `url` |
 | `notion` | `network` | `token` |
 | `linear` | `network`, plus `filesystem` when `files_dir` is set | `api_key` |
+| `metabase` | `network` | `api_key`, beside the instance `url` |
 | `mcp` | `network` | none; `server` is a command the image runs |
 | `playwright` | `network`, `browser` | none |
 | `filesystem` | `filesystem` | none |

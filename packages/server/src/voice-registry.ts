@@ -167,6 +167,10 @@ export const VOICE_LOADERS: ReadonlyMap<string, VoiceLoader> = new Map<string, V
     const m = await import("@tuttiai/linear");
     return fromSchema(m.LinearVoiceConfigSchema, (options) => new m.LinearVoice(options));
   }],
+  ["metabase", async () => {
+    const m = await import("@tuttiai/metabase");
+    return fromSchema(m.MetabaseVoiceConfigSchema, (options) => new m.MetabaseVoice(options));
+  }],
   ["sender", async () => {
     const m = await import("@tuttiai/sender");
     return fromSchema(m.SenderVoiceConfigSchema, (options) => new m.SenderVoice(options));

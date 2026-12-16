@@ -293,6 +293,68 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       }
     },
+    "metabase": {
+      "package": "@tuttiai/metabase",
+      "version": "0.1.0",
+      "description": "Tutti voice: read a Metabase instance's databases, tables and saved questions, and run read-only SQL, with personal data masked",
+      "required_permissions": [
+        "network"
+      ],
+      "lossy": false,
+      "unexpressed_rules": [],
+      "config": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The Metabase instance's https address, such as https://metabase.example.com. Every request goes to <url>/api/... and nowhere else."
+          },
+          "api_key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Metabase API key, sent as the x-api-key header. Falls back to the METABASE_API_KEY environment variable. Give the key its own group that can see only what the agent needs."
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Metabase database ids every tool is limited to. Unset, the voice reaches every database the key's group can see."
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Most rows a query or saved question returns. Defaults to 100; at most 500."
+          },
+          "query_timeout_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 300000,
+            "description": "How long any request to Metabase may take, queries included, before the voice gives up. Defaults to 30000."
+          },
+          "mask_columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 100,
+            "description": "Column-name fragments, matched case-insensitively, whose values are replaced by [masked]. Defaults to email, phone, address, street, postcode, first_name, last_name, iban, token, secret, password and api_key. An empty list masks nothing."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
     "notion": {
       "package": "@tuttiai/notion",
       "version": "0.1.0",

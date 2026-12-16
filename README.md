@@ -144,6 +144,7 @@ for the latest published version.
 | [`@tuttiai/stripe`](voices/stripe) | 27 Stripe tools (customers, payments, subs, invoices, balance) |
 | [`@tuttiai/sender`](voices/sender) | 14 Sender tools (subscribers, groups, campaigns; sending is gated) |
 | [`@tuttiai/linear`](voices/linear) | 9 Linear tools (search, read, create, update issues; comments, uploads, links) |
+| [`@tuttiai/metabase`](voices/metabase) | 6 read-only Metabase tools (databases, tables, saved questions, guarded SQL; personal data masked) |
 | [`@tuttiai/notion`](voices/notion) | 8 Notion tools (search, read pages and databases, create, append, update, archive) |
 | [`@tuttiai/twitter`](voices/twitter) | 9 Twitter / X tools (tweets, threads, mentions, timeline) |
 
