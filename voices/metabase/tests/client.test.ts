@@ -39,6 +39,12 @@ describe("the Metabase client", () => {
     expect(calls.at(0)?.url.toString()).toBe("https://example.com/metabase/api/database");
   });
 
+  it("drops every trailing slash, and keeps slashes inside the path", async () => {
+    const { fetch, calls } = fakeMetabase({ "GET /a//b/api/database": DATABASES });
+    await run(voiceWith(fetch, { url: "https://example.com/a//b///" }), "list_databases");
+    expect(calls.at(0)?.url.toString()).toBe("https://example.com/a//b/api/database");
+  });
+
   it("falls back to METABASE_API_KEY", async () => {
     vi.stubEnv("METABASE_API_KEY", "mb_fromTheEnvironment000000000");
     const { fetch, calls } = fakeMetabase({ "GET /api/database": DATABASES });

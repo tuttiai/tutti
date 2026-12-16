@@ -79,6 +79,13 @@ function unreachable(error: unknown, what: string, timeoutMs: number): string {
   return `Could not reach Metabase for ${what}: the connection failed or was redirected. Check the voice's url, then try again.`;
 }
 
+/** The address without trailing slashes. A loop, because `/\/+$/` backtracks quadratically on a run of slashes. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charAt(end - 1) === "/") end -= 1;
+  return url.slice(0, end);
+}
+
 /**
  * Build the client every Metabase tool calls through.
  *
@@ -93,7 +100,7 @@ function unreachable(error: unknown, what: string, timeoutMs: number): string {
  * const client = createMetabaseClient({ url: "https://metabase.example.com", api_key: "mb_...", timeout_ms: 30_000 });
  */
 export function createMetabaseClient(options: MetabaseClientOptions): MetabaseClient {
-  const base = options.url.replace(/\/+$/, "");
+  const base = withoutTrailingSlashes(options.url);
   const key = options.api_key;
   const fetchImpl = options.fetch ?? fetch;
 

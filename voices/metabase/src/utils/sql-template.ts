@@ -37,9 +37,10 @@ function tagRefusal(sql: string): string | undefined {
 
 /** Every text Metabase could send, one per combination of kept and dropped clauses, or undefined when there are too many. */
 function splicings(valued: string): readonly string[] | undefined {
+  // Counted before the split, which would otherwise scan to the end once per unclosed [[.
+  if (valued.split("[[").length - 1 > MAX_CLAUSES) return undefined;
   const parts = valued.split(CLAUSE);
   const count = (parts.length - 1) / 2;
-  if (count > MAX_CLAUSES) return undefined;
   const texts: string[] = [];
   for (let kept = 0; kept < 2 ** count; kept += 1) {
     const keeps = (index: number): boolean => Math.floor(kept / 2 ** ((index - 1) / 2)) % 2 === 1;

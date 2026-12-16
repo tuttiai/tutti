@@ -35,6 +35,7 @@ describe("checkTemplatedSql", () => {
     ["a keyword joined across a dropped middle clause", "WITH d AS ([[DEL]][[x]][[ETE]] FROM t RETURNING *) SELECT * FROM d", "DELETE"],
     ["a lock that appears once a clause is dropped", "SELECT * FROM t FOR [[ x ]] SHARE", "locking clause"],
     ["a variable straight after a minus", "SELECT 5-{{n}} FROM t", "negative number"],
+    ["many unclosed optional clauses", `SELECT 1 ${"[[ x ".repeat(5000)}`, "more than 8"],
     ["too many optional clauses", `SELECT 1 ${"[[ AND x = {{x}} ]] ".repeat(9)}`, "more than 8"],
     ["a stray brace", "SELECT * FROM t WHERE {{x}", "{"],
   ])("refuses %s", (_label, sql, word) => {
