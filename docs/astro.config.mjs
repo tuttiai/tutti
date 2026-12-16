@@ -83,6 +83,7 @@ export default defineConfig({
             { label: "Knowledge", slug: "voices/knowledge" },
             { label: "Notion", slug: "voices/notion" },
             { label: "Linear", slug: "voices/linear" },
+            { label: "Metabase", slug: "voices/metabase" },
             { label: "Realtime", slug: "voices/realtime" },
             { label: "MCP bridge", slug: "voices/mcp" },
           ],

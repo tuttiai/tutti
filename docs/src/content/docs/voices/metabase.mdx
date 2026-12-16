@@ -1,0 +1,94 @@
+---
+title: "Metabase Voice"
+description: "@tuttiai/metabase: read databases, tables and saved questions through Metabase, and run read-only SQL, with personal data masked"
+sidebar:
+  order: 19
+---
+
+The Metabase voice gives an agent read-only access to the data behind a Metabase instance,
+through one API key. Metabase already holds the database connections and their permissions, so
+the agent holds no database credential and no network path to a database: it sees what the key's
+Metabase group sees. Every tool reads.
+
+## Installation
+
+```bash
+npx tutti-ai add metabase
+```
+
+## Required permissions
+
+```ts
+permissions: ["network"]
+```
+
+## Required environment variables
+
+| Var | Description |
+| --- | ----------- |
+| `METABASE_API_KEY` | Metabase API key (`mb_...`), unless `api_key` is passed |
+
+```bash title=".env"
+METABASE_API_KEY=mb_...
+```
+
+Set up three layers, because each covers a gap in the others:
+
+1. A **read-only database user** behind each Metabase connection the agent can reach. Metabase
+   runs native SQL as that user and does not make it read-only itself.
+2. A **dedicated Metabase group** with view access to only the databases and tables the agent
+   needs, native query access only where `query` should work, and none to tables holding personal
+   data.
+3. An **API key** for that group, under **Admin settings**, **Authentication**, **API keys**.
+
+## Configuration
+
+```ts
+import { SecretsManager } from "@tuttiai/core";
+import { MetabaseVoice } from "@tuttiai/metabase";
+
+new MetabaseVoice({
+  url: "https://metabase.example.com", // required; https only
+  api_key: SecretsManager.optional("METABASE_API_KEY"), // optional; falls back to METABASE_API_KEY
+  databases: [2], // optional; every tool is limited to these Metabase database ids
+  max_rows: 100, // optional; at most 500
+  query_timeout_ms: 30_000, // optional; 1 s to 5 min
+  mask_columns: ["email", "phone"], // optional; replaces the default list, [] masks nothing
+});
+```
+
+## Tools
+
+| Tool | Destructive | Description |
+|---|---|---|
+| `list_databases` | no | Databases the voice may read |
+| `list_tables` | no | One database's visible tables |
+| `describe_table` | no | A table's columns, types, foreign keys and descriptions, no values |
+| `search` | no | Saved questions, models, metrics and tables by name and description |
+| `run_question` | no | A saved question, model or metric, with filter values |
+| `query` | no | One read-only SQL statement, through `POST /api/dataset` |
+
+## Read-only guard
+
+`query` refuses before sending anything that is not exactly one `SELECT` or `WITH` statement:
+a second statement, write, schema and lock keywords (including `DELETE` or `UPDATE` wrapped in
+a `WITH`, `SELECT ... INTO`, `FOR SHARE` and `NEXT VALUE FOR`), functions that write, sleep, lock or run SQL from
+a string (`pg_sleep`, `set_config`, `nextval`, `dblink`, `lo_export`, `query_to_xml`, `cron.*`
+and more), Metabase's `{{...}}` and `[[...]]` syntax, and text databases read differently:
+backslashes in quotes, dollar quoting, a comment nested in a comment, `#` and `//`, `--x`,
+MySQL's `/*! */` and `/*+ */`, `U&"..."` escapes, `]]` and comments inside `[ ]`. A jsonb path uses `->` and `->>`,
+because `#>` is refused.
+
+A saved question written in SQL passes the same check before it runs, with each `{{variable}}`
+read as a value and the SQL checked for every combination of kept and dropped `[[ optional ]]`
+clauses (at most 8 of them). A question using a snippet or another question is refused. The guard accepts any function it does not know, so it
+is a guard; the read-only database user is the boundary.
+
+## Masking
+
+Values of columns whose name or display name contains a `mask_columns` fragment are replaced by
+`[masked]`; NULL and true/false are kept. The default list is `email`, `phone`, `address`,
+`street`, `postcode`, `first_name`, `last_name`, `iban`, `token`, `secret`, `password` and
+`api_key`. Matching is by name, so a renamed column is not masked: keep the group off tables with
+personal data. Values in results were written by other people; the runtime fences tool results as
+it does for every voice.

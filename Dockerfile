@@ -22,6 +22,7 @@ COPY voices/filesystem/package.json   voices/filesystem/
 COPY voices/github/package.json       voices/github/
 COPY voices/knowledge/package.json    voices/knowledge/
 COPY voices/linear/package.json       voices/linear/
+COPY voices/metabase/package.json     voices/metabase/
 COPY voices/mcp/package.json          voices/mcp/
 COPY voices/notion/package.json       voices/notion/
 COPY voices/playwright/package.json   voices/playwright/
@@ -92,6 +93,10 @@ COPY voices/knowledge/tsup.config.ts   voices/knowledge/
 COPY voices/linear/src/                voices/linear/src/
 COPY voices/linear/tsconfig.json       voices/linear/
 COPY voices/linear/tsup.config.ts      voices/linear/
+
+COPY voices/metabase/src/              voices/metabase/src/
+COPY voices/metabase/tsconfig.json     voices/metabase/
+COPY voices/metabase/tsup.config.ts    voices/metabase/
 
 COPY voices/mcp/src/                   voices/mcp/src/
 COPY voices/mcp/tsconfig.json          voices/mcp/
@@ -171,6 +176,7 @@ COPY voices/filesystem/package.json   voices/filesystem/
 COPY voices/github/package.json       voices/github/
 COPY voices/knowledge/package.json    voices/knowledge/
 COPY voices/linear/package.json       voices/linear/
+COPY voices/metabase/package.json     voices/metabase/
 COPY voices/mcp/package.json          voices/mcp/
 COPY voices/notion/package.json       voices/notion/
 COPY voices/playwright/package.json   voices/playwright/
@@ -239,6 +245,8 @@ COPY --from=deps    /app/voices/knowledge/package.json  voices/knowledge/
 COPY --from=builder /app/voices/knowledge/dist          voices/knowledge/dist
 COPY --from=deps    /app/voices/linear/package.json     voices/linear/
 COPY --from=builder /app/voices/linear/dist             voices/linear/dist
+COPY --from=deps    /app/voices/metabase/package.json   voices/metabase/
+COPY --from=builder /app/voices/metabase/dist           voices/metabase/dist
 COPY --from=deps    /app/voices/mcp/package.json        voices/mcp/
 COPY --from=builder /app/voices/mcp/dist                voices/mcp/dist
 COPY --from=deps    /app/voices/notion/package.json     voices/notion/
