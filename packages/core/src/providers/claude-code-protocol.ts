@@ -14,13 +14,31 @@ import type { ShownBlock } from "./claude-code-media.js";
  * then executes those exactly as it would for any other provider.
  */
 
+/*
+ * The host reads only the StructuredOutput call. Text the model writes beside
+ * it, as it would for a native tool call, never reaches the host, so the
+ * protocol says where every line the agent's own instructions ask for goes
+ * (a plan, a PROGRESS line, a DELEGATE line). Without that, a model wrote its
+ * hand-off as plain text, sent an empty StructuredOutput, and the run ended
+ * with nothing.
+ */
 const TOOL_PROTOCOL = `# How to reply
-Every reply is one call to your StructuredOutput tool. That is the only tool you can call directly.
+Every reply is one call to your StructuredOutput tool. That is the only tool you can call directly, and its "text" is the only text the host receives: anything you write outside StructuredOutput is discarded. So everything you mean the host to read goes in "text", including any plan, progress line or hand-off your instructions ask for.
 
-The host tools listed in the prompt are NOT callable by you. To use one, add a request for it to the "tool_calls" array of your StructuredOutput call and leave "text" empty. The host runs it and sends you the result in the next turn, as a "tool_result" block. When you have the final answer, put it in "text" and leave "tool_calls" empty.`;
+The host tools listed in the prompt are NOT callable by you. To use one, add a request for it to the "tool_calls" array of your StructuredOutput call; "text" may carry lines beside it. The host runs the calls and sends you their results in the next turn, as "tool_result" blocks. When you have the final answer, put it in "text" and leave "tool_calls" empty. A reply with an empty "text" and no "tool_calls" gives the host nothing.`;
 
 const TEXT_PROTOCOL = `# How to reply
-Every reply is one call to your StructuredOutput tool, with your answer in "text".`;
+Every reply is one call to your StructuredOutput tool, with your answer in "text". Anything you write outside StructuredOutput is discarded.`;
+
+/**
+ * What the model is told when its reply carried no text and no tool call:
+ * why the host saw nothing, and how to answer again.
+ */
+export const EMPTY_REPLY_RETRY =
+  'Your last StructuredOutput call had an empty "text" and no "tool_calls", so the host received nothing. ' +
+  "Anything you wrote outside StructuredOutput was discarded. " +
+  "Reply to the same message again, as one StructuredOutput call: host tool requests in \"tool_calls\", " +
+  'and everything you mean to say, including any line your instructions ask for, in "text".';
 
 /**
  * The system prompt for one call: the agent's own prompt, then the reply
