@@ -714,6 +714,64 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       }
     },
+    "sentry": {
+      "package": "@tuttiai/sentry",
+      "version": "0.1.0",
+      "description": "Tutti voice: investigate Sentry issues read-only, with compact, capped summaries that spend few tokens",
+      "required_permissions": [
+        "network"
+      ],
+      "lossy": false,
+      "unexpressed_rules": [],
+      "config": {
+        "type": "object",
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The Sentry region's https origin, such as https://de.sentry.io. Every request goes to <base_url>/api/0/... and nowhere else."
+          },
+          "org": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$",
+            "description": "The Sentry organisation slug, such as sous-lw."
+          },
+          "auth_token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Sentry auth token, sent as a Bearer token. Falls back to the SENTRY_AUTH_TOKEN environment variable. Give it only the org:read, project:read and event:read scopes."
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Project slugs every tool is limited to. Unset, the voice reaches every project the token can see."
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Default environment filter for search_issues, such as production. A call can override it."
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 20000,
+            "description": "Most characters any one result holds, with a marker when more was cut. Defaults to 6000; between 500 and 20000."
+          }
+        },
+        "required": [
+          "base_url",
+          "org"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
     "slack": {
       "package": "@tuttiai/slack",
       "version": "0.1.1",
