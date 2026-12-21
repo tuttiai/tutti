@@ -18,7 +18,7 @@ const MAIL = { host: "mail.example.com", port: 993, user: "bot", password: "app-
 const EVERY_VOICE = [
   "github", "slack", "email", "web", "discord", "telegram", "whatsapp", "twitter",
   "stripe", "postgres", "rag", "filesystem", "playwright", "sandbox", "mcp", "knowledge",
-  "notion", "linear", "metabase", "sender",
+  "notion", "linear", "metabase", "sentry", "sender",
 ];
 
 describe("VOICE_LOADERS", () => {
@@ -56,6 +56,7 @@ describe("VOICE_LOADERS", () => {
       { voice: "notion", options: { token: "ntn_test" } },
       { voice: "linear", options: { api_key: "lin_api_test" } },
       { voice: "metabase", options: { url: "https://metabase.example.com", api_key: "mb_test" } },
+      { voice: "sentry", options: { base_url: "https://de.sentry.io", org: "sous-lw", auth_token: "sntrys_test" } },
       { voice: "sender", options: { api_key: "sender-test" } },
     ]);
     const byName = new Map(voices.map((voice): [string, Voice] => [voice.name, voice]));
@@ -67,6 +68,7 @@ describe("VOICE_LOADERS", () => {
     expect(byName.get("notion")?.tools.find((tool) => tool.name === "archive_page")?.destructive).toBe(true);
     expect(byName.get("linear")?.tools.map((tool) => tool.name)).toContain("search_issues");
     expect(byName.get("metabase")?.tools.every((tool) => tool.destructive !== true)).toBe(true);
+    expect(byName.get("sentry")?.tools.every((tool) => tool.destructive !== true)).toBe(true);
     expect(byName.get("sender")?.tools.find((tool) => tool.name === "send_campaign")?.destructive).toBe(true);
     // Both build their tools in setup(), which opens nothing until a run.
     expect(byName.get("sandbox")?.tools).toEqual([]);

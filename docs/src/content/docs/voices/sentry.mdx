@@ -1,0 +1,76 @@
+---
+title: "Sentry Voice"
+description: "@tuttiai/sentry: investigate Sentry issues, events, tags and releases read-only, with compact, capped summaries"
+sidebar:
+  order: 20
+---
+
+The Sentry voice lets an agent investigate production incidents in Sentry without spending many
+tokens. Every tool returns a short, pre-shaped text summary, never API JSON and never an
+unbounded list, and every result is hard-capped with an explicit marker when more was cut. Every
+tool reads.
+
+## Installation
+
+```bash
+npx tutti-ai add sentry
+```
+
+## Required permissions
+
+```ts
+permissions: ["network"]
+```
+
+## Required environment variables
+
+| Var | Description |
+| --- | ----------- |
+| `SENTRY_AUTH_TOKEN` | Sentry auth token (`sntrys_...`), unless `auth_token` is passed |
+
+```bash title=".env"
+SENTRY_AUTH_TOKEN=sntrys_...
+```
+
+Give the token only the `org:read`, `project:read` and `event:read` scopes, and name the projects
+the agent may see with `projects`.
+
+## Configuration
+
+```ts
+import { SecretsManager } from "@tuttiai/core";
+import { SentryVoice } from "@tuttiai/sentry";
+
+new SentryVoice({
+  base_url: "https://de.sentry.io",
+  org: "sous-lw",
+  auth_token: SecretsManager.optional("SENTRY_AUTH_TOKEN"),
+  projects: ["es-api", "storefront-frontend"],
+  environment: "production",
+  max_chars: 6000,
+});
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `base_url` | required | The region's https origin. Requests go to `<base_url>/api/0/...` only. |
+| `org` | required | The organisation slug. |
+| `auth_token` | `SENTRY_AUTH_TOKEN` | Sent as a Bearer token, never anywhere else. |
+| `projects` | every project the token sees | Limits every tool, and every issue lookup, to these slugs. |
+| `environment` | none | Default environment for `search_issues`. |
+| `max_chars` | 6000 | Most characters one result holds (500 to 20000). |
+
+## Tools
+
+| Tool | Returns |
+| --- | --- |
+| `search_issues` | One line per issue: short id, project, substatus, level, events, users, first and last seen, title, culprit. At most 25. |
+| `get_issue` | A summary, hourly counts, top tag values, then the latest event's exception with in-app frames only, and the last 8 breadcrumbs. |
+| `list_issue_events` | Up to 10 events: id, timestamp, release, transaction or URL, message. |
+| `get_event` | One event's exception, request URL and method, and up to 15 tags. |
+| `tag_values` | The most common values of one tag on an issue, with counts. |
+| `list_releases` | Up to 10 releases: version, created, last deploy, new issues, commits. |
+
+Titles, messages, breadcrumbs, tag values and stack text come from end users, so each result
+says it is untrusted data, control characters are stripped and query strings are removed from
+URLs. See the package README for the details.

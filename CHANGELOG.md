@@ -4,6 +4,15 @@
 
 ### Added
 
+**`@tuttiai/sentry`: investigate Sentry incidents read-only, with output shaped to spend few tokens** (`voice/sentry`, `server`, `docs`; [ADR-0030](https://github.com/tuttiai/knowledge/blob/main/projects/tutti/adr/0030-the-sentry-voice-is-read-only-and-output-shaped.md)). An observability agent needs to read production errors without reading raw events, which run to tens of kilobytes each. The new voice calls Sentry's REST API with one auth token and returns compact text summaries, and adds no dependency beyond `zod`.
+
+- **Six read-only tools.** `search_issues` (one line per issue, at most 25), `get_issue` (a summary, hourly counts, top tag values, then the latest event's exception with in-app frames only, the source line and the last 8 breadcrumbs), `list_issue_events`, `get_event`, `tag_values` and `list_releases`. None writes.
+- **Shaped, bounded output.** No tool returns API JSON. Lists take a limit and one page, never a cursor. Every result is hard-capped at `max_chars` (default 6000, at most 20000) and ends with `… truncated (N more)` when cut.
+- **Scoped.** `projects` limits every tool and every issue lookup to a list of project slugs, including a `project:` term in a search query. `base_url` must be a bare https origin and requests go only to `<base_url>/api/0/...`.
+- **Untrusted text is marked.** Every result starts with an untrusted-data line, control and bidirectional override characters are stripped, values stay on one line, and query strings are removed from URLs.
+- **The token** is `auth_token`, falling back to `SENTRY_AUTH_TOKEN` through `SecretsManager`, sent only as a Bearer header, never across a redirect, and scrubbed from every message.
+- **The stock image carries it** as a `sentry` voice, taking `base_url`, `org`, `auth_token`, `projects`, `environment` and `max_chars`.
+
 **`@tuttiai/metabase`: read data through Metabase, with a read-only SQL guard and masked columns** (`voice/metabase`, `server`, `docs`; [ADR-0029](https://github.com/tuttiai/knowledge/blob/main/projects/tutti/adr/0029-agents-read-production-data-through-a-metabase-voice-with-a-read-only-sql-guard-and-masked-columns.md)). An agent answering questions from live values needed either a database credential and a network path to the database, or a route through a Metabase that already holds both. The new voice takes the second route: it calls Metabase's REST API with one API key, scoped to one Metabase group, and adds no dependency beyond `zod`.
 
 - **Six read-only tools.** `list_databases`, `list_tables`, `describe_table` (columns, types, foreign keys, descriptions, no values), `search` (saved questions, models, metrics, tables), `run_question` (filter values by parameter slug) and `query` (one native statement through `POST /api/dataset`, with the `max-results` constraint set). A `databases` option limits every tool to a list of Metabase database ids.
