@@ -15,6 +15,11 @@ describe("clean", () => {
     expect(clean("a | b", 100)).toBe("a \\| b");
   });
 
+  it("escapes backslashes first so an escaped separator cannot reopen a column", () => {
+    expect(clean("a \\| b", 100)).toBe("a \\\\\\| b");
+    expect(clean("end\\", 100)).toBe("end\\\\");
+  });
+
   it("cuts at the limit with an ellipsis", () => {
     const out = clean("x".repeat(500), 120);
     expect(out).toHaveLength(120);

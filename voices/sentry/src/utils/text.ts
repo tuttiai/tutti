@@ -6,8 +6,8 @@ const UNSAFE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u20
 
 /**
  * One value from Sentry as safe single-line text: control, invisible and bidirectional-override
- * characters become spaces, runs of whitespace collapse, `|` is escaped so a value cannot add a
- * column, and the result is cut at `limit` with an ellipsis. Titles, messages, breadcrumbs, tag
+ * characters become spaces, runs of whitespace collapse, `\` and `|` are escaped so a value cannot
+ * add a column, and the result is cut at `limit` with an ellipsis. Titles, messages, breadcrumbs, tag
  * values and stack data all come from end users' browsers and requests, so every one passes here.
  *
  * @param value - The value. Anything but a string is shown as an empty string.
@@ -19,7 +19,7 @@ const UNSAFE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u20
  */
 export function clean(value: unknown, limit: number): string {
   if (typeof value !== "string") return "";
-  const flat = value.replace(UNSAFE, " ").replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
+  const flat = value.replace(UNSAFE, " ").replace(/\s+/g, " ").trim().replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
   return flat.length <= limit ? flat : `${flat.slice(0, Math.max(0, limit - 1))}…`;
 }
 
