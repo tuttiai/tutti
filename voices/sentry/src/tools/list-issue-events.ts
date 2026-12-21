@@ -47,7 +47,7 @@ export function createListIssueEventsTool(context: SentryContext): Tool<z.infer<
       const found = await resolveIssue(context, input.issue);
       if (!found.ok) return failure(found.message);
       const limit = input.limit ?? 5;
-      const params = new URLSearchParams({ limit: String(limit), full: "false" });
+      const params = new URLSearchParams({ per_page: String(limit), full: "false" });
       if (input.query !== undefined && input.query !== "") params.set("query", input.query);
       const answer = await context.client.get({ path: `${issuePath(context, found.issue)}/events/`, query: params, what: `the events of issue ${input.issue}` }, EventListSchema);
       if (!answer.ok) return failure(answer.message);

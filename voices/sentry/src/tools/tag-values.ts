@@ -7,8 +7,8 @@ import { issuePath, resolveIssue } from "../utils/issue-ref.js";
 import { TagValueListSchema } from "../utils/schemas.js";
 import { clean, count, when } from "../utils/text.js";
 
-/** A tag key: letters, digits and the few separators Sentry allows. */
-const TAG_KEY = /^[A-Za-z0-9_.:-]{1,64}$/;
+/** A tag key: letters, digits and the few separators Sentry allows, starting alphanumeric so `.` and `..` never reach a path. */
+const TAG_KEY = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 
 const parameters = z
   .object({
@@ -34,7 +34,8 @@ export function createTagValuesTool(context: SentryContext): Tool<z.infer<typeof
       const found = await resolveIssue(context, input.issue);
       if (!found.ok) return failure(found.message);
       const limit = input.limit ?? 5;
-      const answer = await context.client.get({ path: `${issuePath(context, found.issue)}/tags/${encodeURIComponent(input.key)}/values/`, what: `the ${clean(input.key, 64)} values of issue ${input.issue}` }, TagValueListSchema);
+      // Sentry documents sort=count (most events first); without it values come in id order, first page only.
+      const answer = await context.client.get({ path: `${issuePath(context, found.issue)}/tags/${encodeURIComponent(input.key)}/values/`, query: new URLSearchParams({ sort: "count" }), what: `the ${clean(input.key, 64)} values of issue ${input.issue}` }, TagValueListSchema);
       if (!answer.ok) return failure(answer.message);
       const values = [...answer.data].sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, limit);
       const header = `${String(values.length)} value${values.length === 1 ? "" : "s"} of ${clean(input.key, 64)} on ${clean(found.issue.shortId ?? found.issue.id, 40)}, most common first`;

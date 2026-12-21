@@ -33,7 +33,8 @@ describe("list_issue_events", () => {
     const { fetch, calls } = fakeSentry(routes);
     await run(voiceWith(fetch), "list_issue_events", { issue: "ES-API-3F1", limit: 10, query: "release:es-api@2026.12.20" });
     const call = calls.find((c) => c.url.pathname.endsWith("/events/"));
-    expect(call?.url.searchParams.get("limit")).toBe("10");
+    expect(call?.url.searchParams.get("per_page")).toBe("10");
+    expect(call?.url.searchParams.has("limit")).toBe(false);
     expect(call?.url.searchParams.get("full")).toBe("false");
     expect(call?.url.searchParams.get("query")).toBe("release:es-api@2026.12.20");
   });
@@ -102,6 +103,12 @@ describe("tag_values", () => {
     expect(lines[3]).toBe("es-api@2026.12.14 | 300 | 2026-12-20 10:00Z");
   });
 
+  it("asks Sentry for the most common values first, so the local slice keeps the right set", async () => {
+    const { fetch, calls } = fakeSentry(routes);
+    await run(voiceWith(fetch), "tag_values", { issue: "ES-API-3F1", key: "release" });
+    expect(calls.find((c) => c.url.pathname.endsWith("/values/"))?.url.searchParams.get("sort")).toBe("count");
+  });
+
   it("applies the limit", async () => {
     const { fetch } = fakeSentry(routes);
     const out = (await run(voiceWith(fetch), "tag_values", { issue: "ES-API-3F1", key: "release", limit: 1 })).content;
@@ -109,7 +116,7 @@ describe("tag_values", () => {
     expect(out).not.toContain("es-api@2026.12.14");
   });
 
-  it.each([["../x"], ["a/b"], ["a b"], [""]])("refuses %j as a tag key without any request", async (key) => {
+  it.each([["../x"], ["a/b"], ["a b"], [""], [".."], ["."], [".hidden"]])("refuses %j as a tag key without any request", async (key) => {
     const { fetch, calls } = fakeSentry(routes);
     const result = await run(voiceWith(fetch), "tag_values", { issue: "ES-API-3F1", key }).catch(() => ({ is_error: true }));
     expect(result.is_error).toBe(true);
