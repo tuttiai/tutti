@@ -6,6 +6,8 @@
  * | `<dir>/sessions/<id>.json` | one conversation each | `FileSessionStore` |
  * | `<dir>/claude-code-sessions.json` | which Claude Code session holds which conversation | `ClaudeCodeProvider`, only for `TUTTI_PROVIDER=claude-code` |
  * | `<dir>/claude/` | the Claude Code CLI's `CLAUDE_CONFIG_DIR`: its session files | the CLI, only for `claude-code` |
+ * | `<dir>/codex/` | the Codex CLI's `CODEX_HOME`: its login | the CLI, only for `codex-cli` |
+ * | `<dir>/gemini-cli/` | the Gemini CLI provider's home: its settings and Google login | the CLI, only for `gemini-cli` |
  * | `<dir>/interrupts/<id>.json` | one pending or resolved approval each | `FileInterruptStore`, unless `TUTTI_PG_URL` is set |
  * | `<dir>/checkpoints/<session>/<turn>.json` | the turn a run paused at, to resume it | `FileCheckpointStore`, unless `TUTTI_PG_URL` is set |
  *
@@ -40,6 +42,10 @@ export interface StartStatePaths {
   readonly claude_code_sessions: string;
   /** The Claude Code CLI's config directory, unless `CLAUDE_CONFIG_DIR` already names one. */
   readonly claude_config: string;
+  /** The Codex CLI's `CODEX_HOME`, unless `CODEX_HOME` already names one. */
+  readonly codex_home: string;
+  /** The Gemini CLI provider's home (`GEMINI_CLI_HOME`), unless `TUTTI_GEMINI_CLI_HOME` names one. */
+  readonly gemini_cli_home: string;
   /** The directory `FileInterruptStore` keeps approvals in. */
   readonly interrupts: string;
   /** The directory `FileCheckpointStore` keeps pause checkpoints in. */
@@ -66,6 +72,8 @@ export function readStartState(read: ReadVariable): StartStatePaths | undefined 
     sessions: join(dir, "sessions"),
     claude_code_sessions: join(dir, "claude-code-sessions.json"),
     claude_config: join(dir, "claude"),
+    codex_home: join(dir, "codex"),
+    gemini_cli_home: join(dir, "gemini-cli"),
     interrupts: join(dir, "interrupts"),
     checkpoints: join(dir, "checkpoints"),
   };

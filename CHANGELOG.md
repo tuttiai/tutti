@@ -4,6 +4,25 @@
 
 ### Added
 
+**`CodexCliProvider`: run agents on your ChatGPT plan through the Codex CLI** (`core`, `server`, `docs`; [ADR-0031](https://github.com/tuttiai/knowledge/blob/main/projects/tutti/adr/0031-the-codex-and-gemini-clis-run-as-plain-models-on-a-subscription-sign-in.md)). Drives `codex exec` (verified against 0.180.0) on the CLI's own login, the way `ClaudeCodeProvider` drives Claude Code.
+
+- **A plain model.** Every tool, sub-agent, memory, project instruction and web search is switched off by one version-pinned flag list, and the reply is held to a strict `--output-schema` (tool input travels as `input_json`, a JSON string). The system prompt replaces Codex's own through `model_instructions_file`. Images are attached with `-i`; PDFs are shown as a note.
+- **Contained.** Runs read-only in an empty private directory, with per-call files removed afterwards and only an allowlist of the environment (never `OPENAI_API_KEY`). `CODEX_API_KEY` set logs a warning, since it bills the API.
+- **One shared login.** A ChatGPT refresh token is single-use, so a login must not be copied: `codex_home` (or `CODEX_HOME`) points several processes at one directory. `refresh_token_reused` surfaces as an `AuthenticationError` saying the login must be renewed.
+- **No session reuse** in this version: every call is `--ephemeral` and sends the whole transcript.
+- **The server image** takes `TUTTI_PROVIDER=codex-cli`, uses `<TUTTI_STATE_DIR>/codex` when `CODEX_HOME` is unset, and installs the CLI with `--build-arg CODEX_VERSION=<version>`. The image also gains an empty `/login` folder owned by `tutti`, for a shared sign-in volume.
+- OpenAI recommends API keys for automation and ChatGPT's terms apply to a ChatGPT login, so it is for your own agents; use `OpenAIProvider` to serve others.
+
+**`GeminiCliProvider`: run agents on your Google login through the Gemini CLI** (`core`, `server`, `docs`; [ADR-0031](https://github.com/tuttiai/knowledge/blob/main/projects/tutti/adr/0031-the-codex-and-gemini-clis-run-as-plain-models-on-a-subscription-sign-in.md)). Drives `gemini -o json` (verified against 0.74.1). **Google's Gemini CLI terms say that reaching the service through third-party software "may be grounds for suspension or termination of your account"; driving the CLI's login from Tutti is that, so use `GeminiProvider` with an API key unless you accept the risk.**
+
+- **A plain model.** A deny-all policy removes every tool, and MCP servers, extensions, hooks, skills and context files are off. The system prompt replaces the CLI's through `GEMINI_SYSTEM_MD`. The CLI cannot enforce a reply format, so the protocol is in the prompt and the reply is parsed tolerantly; one that does not follow it is a retryable `ProviderError`.
+- **It owns its home.** `home` (default `~/.tutti/gemini-cli`) is always `GEMINI_CLI_HOME`, never inherited, and holds the provider's own `settings.json` (written once per process, atomically) and the Google login, so a real `~/.gemini` is never touched. Sign in once with `GEMINI_CLI_HOME=<home> gemini`.
+- **Authentication cannot be switched by the environment.** The CLI sees an allowlist only; `GEMINI_API_KEY`, `GOOGLE_API_KEY`, the Vertex, Code Assist and application-credential variables are left behind.
+- **Limits:** images and PDFs are shown as a note, and no session is reused.
+- **The server image** takes `TUTTI_PROVIDER=gemini-cli`, with the home from `TUTTI_GEMINI_CLI_HOME`, else `<TUTTI_STATE_DIR>/gemini-cli`, and installs the CLI with `--build-arg GEMINI_CLI_VERSION=<version>`.
+
+**Shared CLI runner** (`core`). `runClaudeCode` is now a thin wrapper over a generic `runCli`, with a shared environment builder. `ClaudeCodeRunner`, `ClaudeCodeInvocation` and `ClaudeCodeRunResult` keep their shapes and behaviour; `CliRunner`, `CliInvocation` and `CliRunResult` are exported alongside.
+
 **`@tuttiai/sentry`: investigate Sentry incidents read-only, with output shaped to spend few tokens** (`voice/sentry`, `server`, `docs`; [ADR-0030](https://github.com/tuttiai/knowledge/blob/main/projects/tutti/adr/0030-the-sentry-voice-is-read-only-and-output-shaped.md)). An observability agent needs to read production errors without reading raw events, which run to tens of kilobytes each. The new voice calls Sentry's REST API with one auth token and returns compact text summaries, and adds no dependency beyond `zod`.
 
 - **Six read-only tools.** `search_issues` (one line per issue, at most 25), `get_issue` (a summary, hourly counts, top tag values, then the latest event's exception with in-app frames only, the source line and the last 8 breadcrumbs), `list_issue_events`, `get_event`, `tag_values` and `list_releases`. None writes.
