@@ -6,6 +6,8 @@ import { SecretsManager } from "../secrets.js";
 import { buildCodexArgs, CODEX_INHERITED } from "./codex-cli-args.js";
 import type { CodexFiles } from "./codex-cli-args.js";
 import { parseCodexRun } from "./codex-cli-result.js";
+import { answerOrAskAgain, withNote } from "./cli-empty-reply.js";
+import type { CliReplier } from "./cli-empty-reply.js";
 import { runCli } from "./cli-process.js";
 import type { CliRunner } from "./cli-process.js";
 import { showMedia } from "./cli-media.js";
@@ -23,6 +25,7 @@ import type { Attachment } from "./claude-code-media.js";
 import { MEDIA_LIMITS } from "./media-limits.js";
 
 const PROVIDER = "codex-cli";
+const WHO: CliReplier = { provider: PROVIDER, label: "Codex" };
 const DEFAULT_TIMEOUT_MS = 600_000;
 const IMAGE_EXTENSIONS = new Map([["image/png", ".png"], ["image/jpeg", ".jpg"], ["image/gif", ".gif"], ["image/webp", ".webp"]]);
 
@@ -66,7 +69,7 @@ export interface CodexCliProviderOptions {
  * environment, and never receives `OPENAI_API_KEY`.
  *
  * No session is reused: every call is `--ephemeral` and sends the whole
- * transcript. Images are attached; PDFs are replaced by a note. `max_tokens`,
+ * transcript. A reply with no text and no tool call is asked again once. Images are attached; PDFs are replaced by a note. `max_tokens`,
  * `temperature` and `stop_sequences` are ignored, and `stream()` yields the
  * reply once it is complete.
  *
@@ -98,7 +101,7 @@ export class CodexCliProvider implements LLMProvider {
    *
    * @param request - Messages, system prompt, tools and model for the turn.
    * @returns The reply as text and/or tool_use blocks.
-   * @throws {ProviderError} When no model is set, the CLI is missing or fails, or the reply is malformed.
+   * @throws {ProviderError} When no model is set, the CLI is missing or fails, the reply is malformed, or it is empty twice.
    * @throws {AuthenticationError} When the CLI is not signed in.
    * @throws {RateLimitError} When the account's usage limit is reached.
    * @throws {RunAbortedError} When `request.signal` aborts; the process is killed.
@@ -110,6 +113,11 @@ export class CodexCliProvider implements LLMProvider {
         { provider: PROVIDER },
       );
     }
+    return answerOrAskAgain(WHO, (note) => this.once(request, note));
+  }
+
+  /** One `codex exec` call, with `note` after the prompt when one is given. */
+  private async once(request: ChatRequest, note?: string): Promise<ChatResponse> {
     const { shown, images } = showMedia(request.messages, MEDIA_LIMITS.openai);
     return withCliWorkdir(async (dir) => {
       const files = await writeFiles(dir, request, images);
@@ -117,7 +125,7 @@ export class CodexCliProvider implements LLMProvider {
         label: "Codex",
         command: this.command,
         args: buildCodexArgs(request.model ?? "", files),
-        stdin: buildCliPrompt(request, shown),
+        stdin: withNote(buildCliPrompt(request, shown), note),
         timeout_ms: this.timeoutMs,
         cwd: dir.cwd,
         ...(request.signal !== undefined && { signal: request.signal }),

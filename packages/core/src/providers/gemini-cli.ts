@@ -1,6 +1,8 @@
 import type { ChatRequest, ChatResponse, LLMProvider, StreamChunk } from "@tuttiai/types";
 
 import { ProviderError } from "../errors.js";
+import { answerOrAskAgain, withNote } from "./cli-empty-reply.js";
+import type { CliReplier } from "./cli-empty-reply.js";
 import { runCli } from "./cli-process.js";
 import type { CliRunner } from "./cli-process.js";
 import { showMedia } from "./cli-media.js";
@@ -11,6 +13,7 @@ import { defaultGeminiHome, GEMINI_INHERITED, prepareGeminiHome } from "./gemini
 import { parseGeminiRun } from "./gemini-cli-result.js";
 
 const PROVIDER = "gemini-cli";
+const WHO: CliReplier = { provider: PROVIDER, label: "Gemini CLI" };
 const DEFAULT_TIMEOUT_MS = 600_000;
 
 /** Options for {@link GeminiCliProvider}. */
@@ -56,7 +59,8 @@ export interface GeminiCliProviderOptions {
  * Limits: the CLI cannot enforce a reply format, so the protocol is in the system
  * prompt and a reply that does not follow it fails the call (the runner retries).
  * Images and PDFs do not work headless and are replaced by a note. No session is
- * reused: every call sends the whole transcript. `max_tokens`, `temperature` and
+ * reused: every call sends the whole transcript. A reply with no text and no
+ * tool call is asked again once. `max_tokens`, `temperature` and
  * `stop_sequences` are ignored, and `stream()` yields the reply once complete.
  *
  * @example
@@ -84,7 +88,7 @@ export class GeminiCliProvider implements LLMProvider {
    *
    * @param request - Messages, system prompt, tools and model for the turn.
    * @returns The reply as text and/or tool_use blocks.
-   * @throws {ProviderError} When no model is set, the CLI is missing or fails, or the reply does not follow the protocol.
+   * @throws {ProviderError} When no model is set, the CLI is missing or fails, the reply does not follow the protocol, or it is empty twice.
    * @throws {AuthenticationError} When the CLI has no usable Google login.
    * @throws {RateLimitError} When the quota is exhausted.
    * @throws {RunAbortedError} When `request.signal` aborts; the process is killed.
@@ -97,6 +101,11 @@ export class GeminiCliProvider implements LLMProvider {
       );
     }
     const model = request.model;
+    return answerOrAskAgain(WHO, (note) => this.once(request, model, note));
+  }
+
+  /** One `gemini` call, with `note` after the prompt when one is given. */
+  private async once(request: ChatRequest, model: string, note?: string): Promise<ChatResponse> {
     const { policy } = await prepareGeminiHome(this.home);
     return withCliWorkdir(async (dir) => {
       const system = await dir.write("system.md", buildCliSystemPrompt(request));
@@ -104,7 +113,7 @@ export class GeminiCliProvider implements LLMProvider {
         label: "Gemini CLI",
         command: this.command,
         args: buildGeminiArgs(model, policy),
-        stdin: buildCliPrompt(request, showMedia(request.messages, undefined).shown),
+        stdin: withNote(buildCliPrompt(request, showMedia(request.messages, undefined).shown), note),
         timeout_ms: this.timeoutMs,
         cwd: dir.cwd,
         ...(request.signal !== undefined && { signal: request.signal }),

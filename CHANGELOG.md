@@ -10,6 +10,7 @@
 - **Contained.** Runs read-only in an empty private directory, with per-call files removed afterwards and only an allowlist of the environment (never `OPENAI_API_KEY`). `CODEX_API_KEY` set logs a warning, since it bills the API.
 - **One shared login.** A ChatGPT refresh token is single-use, so a login must not be copied: `codex_home` (or `CODEX_HOME`) points several processes at one directory. `refresh_token_reused` surfaces as an `AuthenticationError` saying the login must be renewed.
 - **No session reuse** in this version: every call is `--ephemeral` and sends the whole transcript.
+- **An empty reply is asked again once**, as `ClaudeCodeProvider` does since #229: a reply with no text and no tool call is sent back with the whole conversation and a note saying why, and a second one is a `ProviderError` rather than an empty final answer. Both calls' usage is reported.
 - **The server image** takes `TUTTI_PROVIDER=codex-cli`, uses `<TUTTI_STATE_DIR>/codex` when `CODEX_HOME` is unset, and installs the CLI with `--build-arg CODEX_VERSION=<version>`. The image also gains an empty `/login` folder owned by `tutti`, for a shared sign-in volume.
 - OpenAI recommends API keys for automation and ChatGPT's terms apply to a ChatGPT login, so it is for your own agents; use `OpenAIProvider` to serve others.
 
@@ -19,6 +20,7 @@
 - **It owns its home.** `home` (default `~/.tutti/gemini-cli`) is always `GEMINI_CLI_HOME`, never inherited, and holds the provider's own `settings.json` (written once per process, atomically) and the Google login, so a real `~/.gemini` is never touched. Sign in once with `GEMINI_CLI_HOME=<home> gemini`.
 - **Authentication cannot be switched by the environment.** The CLI sees an allowlist only; `GEMINI_API_KEY`, `GOOGLE_API_KEY`, the Vertex, Code Assist and application-credential variables are left behind.
 - **Limits:** images and PDFs are shown as a note, and no session is reused.
+- **An empty reply is asked again once**, the same way as for Codex.
 - **The server image** takes `TUTTI_PROVIDER=gemini-cli`, with the home from `TUTTI_GEMINI_CLI_HOME`, else `<TUTTI_STATE_DIR>/gemini-cli`, and installs the CLI with `--build-arg GEMINI_CLI_VERSION=<version>`.
 
 **Shared CLI runner** (`core`). `runClaudeCode` is now a thin wrapper over a generic `runCli`, with a shared environment builder. `ClaudeCodeRunner`, `ClaudeCodeInvocation` and `ClaudeCodeRunResult` keep their shapes and behaviour; `CliRunner`, `CliInvocation` and `CliRunResult` are exported alongside.
