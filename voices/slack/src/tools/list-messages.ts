@@ -4,6 +4,7 @@ import type { SlackClient, SlackMessageLike } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { channelIdSchema, cursorSchema, tsSchema } from "../utils/schemas.js";
 import { UNTRUSTED_NOTICE, nextPageHint } from "../utils/render.js";
+import { renderFiles } from "../utils/file-render.js";
 import { authorLabel, formatTs, slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
@@ -25,7 +26,7 @@ function formatListEntry(msg: SlackMessageLike): string {
   const when = formatTs(msg.ts);
   const preview = truncate(msg.text || "(no text content)", 200);
   const thread = msg.thread_ts && msg.thread_ts !== msg.ts ? " · in-thread" : "";
-  return `${msg.ts} · @${authorLabel(msg)} · ${when}${thread}\n${preview}`;
+  return `${msg.ts} · @${authorLabel(msg)} · ${when}${thread}\n${preview}${renderFiles(msg.files)}`;
 }
 
 export function createListMessagesTool(client: SlackClient): Tool<z.infer<typeof parameters>> {

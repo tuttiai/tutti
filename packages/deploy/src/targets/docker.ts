@@ -1,5 +1,6 @@
 import { createLogger } from "@tuttiai/core";
 
+import { dockerEnvInstruction } from "../dockerfile-env.js";
 import { HEALTH_PATH_PATTERN, type DeployManifest } from "../types.js";
 import { assertSafeManifest } from "../validate.js";
 import { writeBundleFile } from "../write.js";
@@ -84,8 +85,8 @@ export function buildDockerfile(manifest: DeployManifest): string {
 
   const envLines: string[] = [];
   for (const [key, value] of Object.entries(manifest.env)) {
-    // Quote values to keep whitespace, hashes, and shell metacharacters intact.
-    envLines.push(`ENV ${key}=${JSON.stringify(value)}`);
+    // Quoted and escaped so Docker reads the value back unchanged.
+    envLines.push(dockerEnvInstruction(key, value));
   }
   if (heapMb !== undefined) {
     envLines.push(`ENV NODE_OPTIONS=--max-old-space-size=${String(heapMb)}`);

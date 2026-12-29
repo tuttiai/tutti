@@ -12,6 +12,8 @@ import { SecretsManager } from "../secrets.js";
 import { ProviderError } from "../errors.js";
 import { throwIfAborted } from "../run-abort.js";
 import { mapProviderError } from "./provider-errors.js";
+import { MEDIA_LIMITS } from "./media-limits.js";
+import { toolResultMessages } from "./openai-media.js";
 import { toOpenAIUsage } from "./openai-usage.js";
 import { appendToolArgs, parseToolArgs } from "./tool-args.js";
 
@@ -62,16 +64,8 @@ export class OpenAIProvider implements LLMProvider {
         if (typeof msg.content === "string") {
           messages.push({ role: "user", content: msg.content });
         } else {
-          // Tool results → map to OpenAI tool message format
-          for (const block of msg.content) {
-            if (block.type === "tool_result") {
-              messages.push({
-                role: "tool",
-                tool_call_id: block.tool_use_id,
-                content: block.content,
-              });
-            }
-          }
+          // Tool results → OpenAI tool messages, plus a user message for any media
+          messages.push(...toolResultMessages(msg.content, MEDIA_LIMITS.openai));
         }
       } else if (msg.role === "assistant") {
         if (typeof msg.content === "string") {
@@ -196,11 +190,7 @@ export class OpenAIProvider implements LLMProvider {
         if (typeof msg.content === "string") {
           messages.push({ role: "user", content: msg.content });
         } else {
-          for (const block of msg.content) {
-            if (block.type === "tool_result") {
-              messages.push({ role: "tool", tool_call_id: block.tool_use_id, content: block.content });
-            }
-          }
+          messages.push(...toolResultMessages(msg.content, MEDIA_LIMITS.openai));
         }
       } else if (msg.role === "assistant") {
         if (typeof msg.content === "string") {

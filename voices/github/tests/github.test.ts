@@ -56,10 +56,10 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("GitHubVoice", () => {
-  it("implements Voice with 23 tools", () => {
+  it("implements Voice with 27 tools", () => {
     const voice = new GitHubVoice({ token: "fake" });
     expect(voice.name).toBe("github");
-    expect(voice.tools).toHaveLength(23);
+    expect(voice.tools).toHaveLength(27);
   });
 
   it("lists commit and CI reads, then branch and commit tools, then pull request writes", () => {
@@ -84,6 +84,10 @@ describe("GitHubVoice", () => {
       "merge_pull_request",
       "mark_ready_for_review",
       "create_review",
+      "get_review",
+      "list_review_threads",
+      "reply_to_review_comment",
+      "resolve_review_thread",
       "get_file_contents",
       "search_code",
       "list_repositories",
@@ -105,6 +109,8 @@ describe("GitHubVoice", () => {
       "merge_pull_request",
       "mark_ready_for_review",
       "create_review",
+      "reply_to_review_comment",
+      "resolve_review_thread",
     ]);
   });
 });

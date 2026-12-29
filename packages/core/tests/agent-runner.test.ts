@@ -236,6 +236,45 @@ describe("AgentRunner", () => {
     expect(result.usage.output_tokens).toBe(80);
   });
 
+  it("carries the cumulative usage on each turn:end event", async () => {
+    const provider = createMockProvider([
+      {
+        id: "r1",
+        content: [{ type: "tool_use", id: "t1", name: "noop", input: {} }],
+        stop_reason: "tool_use",
+        usage: { input_tokens: 100, output_tokens: 50 },
+      },
+      {
+        id: "r2",
+        content: [{ type: "text", text: "done" }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 200, output_tokens: 30 },
+      },
+    ]);
+    const events = new EventBus();
+    const sessions = new InMemorySessionStore();
+    const runner = new AgentRunner(provider, events, sessions);
+    const seen: { turn: number; input: number; output: number }[] = [];
+    events.onAny((e: TuttiEvent) => {
+      if (e.type !== "turn:end") return;
+      seen.push({
+        turn: e.turn,
+        input: e.usage?.input_tokens ?? -1,
+        output: e.usage?.output_tokens ?? -1,
+      });
+    });
+
+    const result = await runner.run(simpleAgent, "test");
+
+    expect(seen).toEqual([
+      { turn: 1, input: 100, output: 50 },
+      { turn: 2, input: 300, output: 80 },
+    ]);
+    // The last turn's figure is the figure the run ends with.
+    expect(seen[1]?.input).toBe(result.usage.input_tokens);
+    expect(seen[1]?.output).toBe(result.usage.output_tokens);
+  });
+
   it("emits the full event lifecycle", async () => {
     const provider = createMockProvider([textResponse("hi")]);
     const events = new EventBus();

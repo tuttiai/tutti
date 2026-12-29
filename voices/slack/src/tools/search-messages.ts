@@ -4,6 +4,7 @@ import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { channelIdSchema } from "../utils/schemas.js";
 import { UNTRUSTED_NOTICE } from "../utils/render.js";
+import { renderFiles } from "../utils/file-render.js";
 import { authorLabel, formatTs, slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
@@ -64,7 +65,7 @@ export function createSearchMessagesTool(
         const header = `${hits.length} match${hits.length === 1 ? "" : "es"} for "${input.query}" in ${input.channel}:`;
         const lines = hits.map((m) => {
           const when = formatTs(m.ts);
-          return `${m.ts} · @${authorLabel(m)} · ${when}\n${truncate(m.text ?? "", 200)}`;
+          return `${m.ts} · @${authorLabel(m)} · ${when}\n${truncate(m.text ?? "", 200)}${renderFiles(m.files)}`;
         });
         return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n\n")}` };
       } catch (error) {

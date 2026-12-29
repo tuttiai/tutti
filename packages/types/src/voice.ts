@@ -2,11 +2,23 @@
 
 import type { ZodType } from "zod";
 
+import type { ToolResultMedia } from "./media.js";
+
 export type Permission = "network" | "filesystem" | "shell" | "browser";
 
+/**
+ * What a tool returns. `content` is the text the model reads and everything
+ * else (logs, events, PromptGuard, trimming, redaction) sees.
+ */
 export interface ToolResult {
   content: string;
   is_error?: boolean;
+  /**
+   * Images and PDFs the model should look at, such as a screenshot. Optional
+   * and additive: a result without it behaves as before. Never reaches an
+   * event, log or stored tool-call record as bytes, only as a summary.
+   */
+  media?: ToolResultMedia[];
 }
 
 /**

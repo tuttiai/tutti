@@ -21,6 +21,8 @@ npx tutti-ai add slack
 permissions: ["network"]
 ```
 
+Add `"filesystem"` when `files_dir` is set, because `get_file` then saves downloads into that directory.
+
 ## Required environment variables
 
 | Var | Description |
@@ -44,6 +46,7 @@ SLACK_BOT_TOKEN=xoxb-your-bot-token-here
    - `users:read`: list members
    - `team:read`: workspace metadata
    - `im:write`: open DM channels (needed by `send_dm`)
+   - `files:read`: read message attachments (needed by `get_file`)
 3. **Install to Workspace** and approve the prompt.
 4. Copy the **Bot User OAuth Token** into `SLACK_BOT_TOKEN`.
 5. Invite the bot to each channel: `/invite @your-bot` from inside the channel.
@@ -58,6 +61,12 @@ new SlackVoice()
 
 // Explicit token
 new SlackVoice({ token: "xoxb-..." })
+
+// Save downloaded attachments for another voice to pick up
+new SlackVoice({
+  files_dir: "/data/files", // optional; get_file also saves to <files_dir>/slack/<id>-<name>
+  max_file_bytes: 10 * 1024 * 1024, // optional; at most 25 MiB
+})
 ```
 
 ## Tool reference
@@ -75,6 +84,24 @@ new SlackVoice({ token: "xoxb-..." })
 | `list_members` | no | Workspace members with handle, real name, bot/deleted flags. |
 | `search_messages` | no | Local substring search over the last 200 messages in a channel. |
 | `get_workspace_info` | no | Workspace name, domain, icon URL. |
+| `get_file` | no | An attachment by file id: images and PDFs shown to the model, text and `.docx` as text, other types as metadata. |
+
+## Files
+
+`list_messages`, `get_message` and `search_messages` list each message's attachments with their file id, name, type and size. `get_file` takes that id:
+
+- Images (PNG, JPEG, GIF, WebP) and PDFs are returned as media the model reads natively. No text extraction and no extra dependency.
+- Text-like files (plain text, CSV, JSON, Markdown, Slack snippets and posts) come back as text, cut at 40,000 characters.
+- `.docx` comes back as plain text, read by a small built-in zip reader with entry-count and output-size limits.
+- Anything else (HEIC, SVG, video, archives) returns metadata and a note that it cannot be shown.
+
+Downloads send the bot token only to Slack hosts (redirects elsewhere are refused) and are capped by `max_file_bytes`, both by the size Slack reports and while streaming. Attachment contents were written by other people: the runtime fences tool results as it does for every voice.
+
+With `files_dir` set, `get_file` also saves the bytes as `<files_dir>/slack/<file id>-<name>` and returns the path. The [Linear voice](/voices/linear)'s `upload_file` reads from the same directory, so a screenshot reaches a ticket without passing through the model.
+
+### Scopes for a support-triage bot
+
+`channels:history`, `groups:history`, `files:read`, `chat:write`, `reactions:write`, `users:read`. Invite the bot to the channel with `/invite @your-bot`.
 
 ## Example
 

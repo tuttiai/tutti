@@ -23,6 +23,10 @@ import { createUpdatePullRequestBranchTool } from "./tools/update-pull-request-b
 import { createMergePullRequestTool } from "./tools/merge-pull-request.js";
 import { createMarkReadyForReviewTool } from "./tools/mark-ready-for-review.js";
 import { createCreateReviewTool } from "./tools/create-review.js";
+import { createGetReviewTool } from "./tools/get-review.js";
+import { createListReviewThreadsTool } from "./tools/list-review-threads.js";
+import { createReplyToReviewCommentTool } from "./tools/reply-to-review-comment.js";
+import { createResolveReviewThreadTool } from "./tools/resolve-review-thread.js";
 
 export interface GitHubVoiceOptions {
   /** GitHub personal access token. Defaults to GITHUB_TOKEN env var. */
@@ -57,6 +61,10 @@ export class GitHubVoice implements Voice {
       createMergePullRequestTool(octokit),
       createMarkReadyForReviewTool(octokit),
       createCreateReviewTool(octokit),
+      createGetReviewTool(octokit),
+      createListReviewThreadsTool(octokit),
+      createReplyToReviewCommentTool(octokit),
+      createResolveReviewThreadTool(octokit),
       createGetFileContentsTool(octokit),
       createSearchCodeTool(octokit),
       createListRepositoriesTool(octokit),

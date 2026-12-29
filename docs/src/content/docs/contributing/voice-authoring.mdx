@@ -50,7 +50,7 @@ interface Tool<T = unknown> {
 
 ### Tool results
 
-Always return `{ content: string, is_error?: boolean }`.
+Always return `{ content: string, is_error?: boolean, media?: ToolResultMedia[] }`. `content` is the text the model reads; `media` is optional.
 
 ```ts
 // Success
@@ -63,6 +63,28 @@ return { content: "File not found: hello.txt", is_error: true };
 :::tip
 Prefer returning `is_error: true` over throwing exceptions. This gives the LLM a chance to recover (e.g. try a different file path). Thrown exceptions also work: they're caught by the runner and converted to error results.
 :::
+
+### Returning images and PDFs
+
+A tool can show the model a screenshot or a document by returning it in `media`, next to the text:
+
+```ts
+import type { ToolResult } from "@tuttiai/types";
+
+function screenshotResult(png: Buffer): ToolResult {
+  return {
+    content: "Screenshot of the checkout page (1280x800).",
+    media: [{ type: "image", media_type: "image/png", data: png.toString("base64") }],
+  };
+}
+// A PDF: { type: "document", media_type: "application/pdf", data, name: "invoice.pdf" }
+```
+
+- `data` is plain base64, with no `data:` prefix. Images may be `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+- Always put a useful description in `content`. Logs, events, telemetry and trimmed history carry only the text and a summary such as `[image image/png 182 KB]`, never the bytes.
+- Keep files small: Anthropic and Claude Code take images up to 5 MB, and a block over a provider's limit is replaced by a note in the text rather than sent. At most 8 files per result; invalid blocks are dropped with a note.
+- Only a model that can see images can use them. Older results lose their media when `context` trimming is on, so a long run does not re-send every screenshot.
+- Providers that accept only text in a tool message (OpenAI, OpenRouter) receive the files in a user message right after the tool results, labelled with the tool call they came from.
 
 ### Zod parameter schemas
 

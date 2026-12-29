@@ -163,6 +163,18 @@ export const VOICE_LOADERS: ReadonlyMap<string, VoiceLoader> = new Map<string, V
     const m = await import("@tuttiai/notion");
     return fromSchema(m.NotionVoiceConfigSchema, (options) => new m.NotionVoice(options));
   }],
+  ["linear", async () => {
+    const m = await import("@tuttiai/linear");
+    return fromSchema(m.LinearVoiceConfigSchema, (options) => new m.LinearVoice(options));
+  }],
+  ["metabase", async () => {
+    const m = await import("@tuttiai/metabase");
+    return fromSchema(m.MetabaseVoiceConfigSchema, (options) => new m.MetabaseVoice(options));
+  }],
+  ["sentry", async () => {
+    const m = await import("@tuttiai/sentry");
+    return fromSchema(m.SentryVoiceConfigSchema, (options) => new m.SentryVoice(options));
+  }],
   ["sender", async () => {
     const m = await import("@tuttiai/sender");
     return fromSchema(m.SenderVoiceConfigSchema, (options) => new m.SenderVoice(options));

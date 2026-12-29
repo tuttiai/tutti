@@ -1,5 +1,7 @@
 /** Model-agnostic LLM provider interface. */
 
+import type { ToolResultMedia } from "./media.js";
+
 export interface TextBlock {
   type: "text";
   text: string;
@@ -17,6 +19,8 @@ export interface ToolResultBlock {
   tool_use_id: string;
   content: string;
   is_error?: boolean;
+  /** Images and PDFs from the tool, carried beside the text. See `ToolResult.media`. */
+  media?: ToolResultMedia[];
 }
 
 export type ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock;

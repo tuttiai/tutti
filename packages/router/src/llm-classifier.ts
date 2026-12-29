@@ -6,6 +6,7 @@
 
 import type { ChatRequest, ChatResponse, LLMProvider } from "@tuttiai/types";
 import type { Classifier, ClassifierContext, Tier } from "./types.js";
+import { skipMedia } from "./skip-media.js";
 
 const SYSTEM = `You classify the difficulty of an LLM task into one of: small, medium, large.
 - small: factual lookup, formatting, short summary, single-step
@@ -28,7 +29,7 @@ export class LLMClassifier implements Classifier {
   /** Classify `req` by asking the configured provider for a label. Falls back to `'medium'` on a failed call or an unrecognised reply. */
   async classify(req: ChatRequest, _ctx: ClassifierContext): Promise<Tier> {
     const lastUser = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-    const text = (typeof lastUser === "string" ? lastUser : JSON.stringify(lastUser)).slice(0, 2000);
+    const text = (typeof lastUser === "string" ? lastUser : JSON.stringify(lastUser, skipMedia)).slice(0, 2000);
     let res: ChatResponse;
     try {
       res = await this.provider.chat({
