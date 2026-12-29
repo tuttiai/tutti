@@ -2,15 +2,22 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
+import { MAX_MINOR_AMOUNT, THREE_DECIMAL } from "../utils/schemas.js";
 import { formatAmount, modeBadge, stripeErrorMessage } from "../utils/format.js";
 
-const parameters = z.object({
+const parameters = z
+  .object({
   product: z.string().min(1).describe("Stripe product id this price belongs to"),
-  currency: z.string().length(3).describe("Three-letter ISO currency code (lowercase)"),
+  currency: z
+    .string()
+    .regex(/^[A-Za-z]{3}$/, "Currency must be a three-letter ISO code")
+    .describe("Three-letter ISO currency code (lowercase)"),
   unit_amount: z
     .number()
     .int()
     .nonnegative()
+    .max(MAX_MINOR_AMOUNT)
     .describe("Price in the smallest currency unit (e.g. 999 = $9.99 USD; for JPY pass yen directly)"),
   nickname: z.string().max(100).optional().describe("Internal label for the price"),
   recurring: z
@@ -20,7 +27,12 @@ const parameters = z.object({
     })
     .optional()
     .describe("Set for subscription prices; omit for one-time prices"),
-});
+    idempotency_key: idempotencyKeySchema,
+  })
+  .refine((v) => !THREE_DECIMAL.has(v.currency.toUpperCase()) || v.unit_amount % 10 === 0, {
+    message: "Three-decimal currencies (BHD, JOD, KWD, OMR, TND) need an amount divisible by 10.",
+    path: ["unit_amount"],
+  });
 
 export function createCreatePriceTool(client: StripeClient): Tool<z.infer<typeof parameters>> {
   return {
@@ -53,9 +65,9 @@ export function createCreatePriceTool(client: StripeClient): Tool<z.infer<typeof
             interval_count: input.recurring.interval_count,
           };
         }
-        const price = await c.prices.create(params);
+        const price = await c.prices.create(params, idempotencyOptions("create_price", params, input.idempotency_key));
         return {
-          content: `Created price ${price.id} · ${formatAmount(input.unit_amount, input.currency)}${modeBadge(price.livemode)}`,
+          content: withReplayNotice(`Created price ${price.id} · ${formatAmount(input.unit_amount, input.currency)}${modeBadge(price.livemode)}`, price),
         };
       } catch (error) {
         return { content: stripeErrorMessage(error, "create_price"), is_error: true };

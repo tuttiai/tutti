@@ -72,7 +72,6 @@ class FakeSmartProvider implements LLMProvider {
 
   constructor(private opts: FakeSmartProviderOptions) {}
 
-  // eslint-disable-next-line @typescript-eslint/require-await
   async previewDecision(
     _req: ChatRequest,
     _ctx?: { destructive_tool_count?: number },
@@ -109,7 +108,6 @@ class FakeSmartProvider implements LLMProvider {
     return textResponse("ok");
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
   async *stream(_req: ChatRequest): AsyncGenerator<StreamChunk> {
     // Unused by these tests — present to satisfy LLMProvider.
   }

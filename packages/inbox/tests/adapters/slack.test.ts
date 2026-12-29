@@ -141,6 +141,7 @@ describe("SlackInboxAdapter", () => {
         platform: "slack",
         platform_user_id: "U1",
         platform_chat_id: "C1",
+        platform_message_id: "1700000000.500",
         text: "hello",
         timestamp: 1_700_000_000_500,
       }),

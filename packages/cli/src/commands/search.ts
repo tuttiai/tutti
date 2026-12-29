@@ -6,6 +6,8 @@ import { logger } from "../logger.js";
 import { parseRegistryBody } from "../registry-response.js";
 import type { RegistryEntry, RegistryResponse } from "../registry-response.js";
 
+const REGISTRY_TIMEOUT_MS = 10_000;
+
 const REGISTRY_URL =
   "https://raw.githubusercontent.com/tuttiai/voices/main/voices.json";
 
@@ -56,7 +58,7 @@ const BUILTIN_VOICES: VoiceEntry[] = [
 
 async function readRegistry(): Promise<string | undefined> {
   try {
-    const res = await fetch(REGISTRY_URL);
+    const res = await fetch(REGISTRY_URL, { signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS) });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return await res.text();
   } catch {

@@ -6,9 +6,13 @@ import type { ChatRequest, ChatResponse, LLMProvider, StreamChunk } from "@tutti
 import { ProviderError } from "../errors.js";
 import { logger } from "../logger.js";
 import { SecretsManager } from "../secrets.js";
+import { addUsage } from "../usage.js";
 import { runClaudeCode } from "./claude-code-process.js";
 import type { ClaudeCodeRunner, ClaudeCodeRunResult } from "./claude-code-process.js";
-import { buildDeltaPrompt, buildPrompt, buildReplySchema, buildSystemPrompt } from "./claude-code-protocol.js";
+import { attachMedia, buildStreamInput, resultLine } from "./claude-code-media.js";
+import type { Attachment } from "./claude-code-media.js";
+import { buildArgs } from "./claude-code-args.js";
+import { buildDeltaPrompt, buildPrompt, EMPTY_REPLY_RETRY } from "./claude-code-protocol.js";
 import type { ClaudeCodeResult } from "./claude-code-protocol.js";
 import { isMissingSession, parseResult, toResponse } from "./claude-code-result.js";
 import { ClaudeCodeSessions } from "./claude-code-sessions.js";
@@ -16,8 +20,6 @@ import type { SessionResume } from "./claude-code-sessions.js";
 
 const PROVIDER = "claude-code";
 const DEFAULT_TIMEOUT_MS = 600_000;
-// One StructuredOutput call plus room for a stray native tool attempt.
-const MAX_TURNS = "4";
 
 /** Options for {@link ClaudeCodeProvider}. */
 export interface ClaudeCodeProviderOptions {
@@ -132,34 +134,81 @@ export class ClaudeCodeProvider implements LLMProvider {
       );
     }
     const resume = this.sessions?.take(request);
-    const result = resume ? await this.resumed(request, resume) : await this.fresh(request);
-    const response = toResponse(result, request);
+    const first = resume ? await this.resumed(request, resume) : await this.fresh(request);
+    const { result, response } = await this.answered(request, first);
     if (result.session_id) this.sessions?.keep(request, response.content, result.session_id);
     return response;
   }
 
+  /**
+   * A reply with no text and no tool call would end the agent's work with
+   * nothing to show, and its run would still count as a success. The model is
+   * asked once more, told why; a second empty reply is an error. The usage of
+   * both calls is reported, since both were spent.
+   */
+  private async answered(
+    request: ChatRequest,
+    result: ClaudeCodeResult,
+  ): Promise<{ result: ClaudeCodeResult; response: ChatResponse }> {
+    const response = toResponse(result, request);
+    if (response.content.length > 0) return { result, response };
+    logger.warn({ provider: PROVIDER }, "Claude Code replied with no text and no tool call; asking again");
+    const again = await this.retryEmpty(request, result);
+    const second = toResponse(again, request);
+    if (second.content.length === 0) {
+      throw new ProviderError("Claude Code replied with no text and no tool call, twice.", { provider: PROVIDER });
+    }
+    addUsage(second.usage, response.usage);
+    return { result: again, response: second };
+  }
+
+  /** Ask again in the session that gave the empty reply, or, without one, from the whole conversation. */
+  private async retryEmpty(request: ChatRequest, empty: ClaudeCodeResult): Promise<ClaudeCodeResult> {
+    if (this.sessions && empty.session_id) {
+      const run = await this.invoke(request, ["--resume", empty.session_id], EMPTY_REPLY_RETRY, []);
+      if (!isMissingSession(run)) return parseResult(run, this.command);
+    }
+    return this.fresh(request, EMPTY_REPLY_RETRY);
+  }
+
   private async resumed(request: ChatRequest, resume: SessionResume): Promise<ClaudeCodeResult> {
-    const run = await this.invoke(request, ["--resume", resume.session_id], buildDeltaPrompt(request.messages, resume.delta));
+    const prompt = buildDeltaPrompt(request.messages, resume.delta);
+    const run = await this.invoke(request, ["--resume", resume.session_id], prompt, attachMedia(resume.delta).attachments);
     if (!isMissingSession(run)) return parseResult(run, this.command);
     logger.info({ provider: PROVIDER }, "Claude Code session no longer exists; sending the whole conversation");
     return this.fresh(request);
   }
 
-  private async fresh(request: ChatRequest): Promise<ClaudeCodeResult> {
+  /** Send the whole conversation, with `note` after it when one is given. */
+  private async fresh(request: ChatRequest, note?: string): Promise<ClaudeCodeResult> {
     const session = this.sessions ? ["--session-id", randomUUID()] : ["--no-session-persistence"];
-    return parseResult(await this.invoke(request, session, buildPrompt(request)), this.command);
+    const attachments = attachMedia(request.messages).attachments;
+    const prompt = note === undefined ? buildPrompt(request) : `${buildPrompt(request)}\n\n${note}`;
+    return parseResult(await this.invoke(request, session, prompt, attachments), this.command);
   }
 
-  private invoke(request: ChatRequest, session: string[], stdin: string): Promise<ClaudeCodeRunResult> {
-    return this.runner({
+  /**
+   * Run the CLI. Text input is the default; a call with media switches to
+   * `stream-json` input (the only one that carries images and PDFs) and its
+   * output is reduced to the same result object `--output-format json` prints.
+   */
+  private async invoke(
+    request: ChatRequest,
+    session: string[],
+    prompt: string,
+    attachments: readonly Attachment[],
+  ): Promise<ClaudeCodeRunResult> {
+    const streaming = attachments.length > 0;
+    const run = await this.runner({
       command: this.command,
-      args: [...buildArgs(request), ...session],
-      stdin,
+      args: [...buildArgs(request, streaming), ...session],
+      stdin: streaming ? buildStreamInput(prompt, attachments) : prompt,
       timeout_ms: this.timeoutMs,
       cwd: this.cwd,
       ...(request.signal !== undefined && { signal: request.signal }),
       ...(this.configDir !== undefined && { env: { CLAUDE_CONFIG_DIR: this.configDir } }),
     });
+    return streaming ? { ...run, stdout: resultLine(run.stdout) } : run;
   }
 
   /**
@@ -179,18 +228,4 @@ export class ClaudeCodeProvider implements LLMProvider {
     }
     yield { type: "usage", usage: response.usage, stop_reason: response.stop_reason };
   }
-}
-
-function buildArgs(request: ChatRequest): string[] {
-  return [
-    "-p",
-    "--output-format", "json",
-    "--model", request.model ?? "",
-    "--system-prompt", buildSystemPrompt(request),
-    "--json-schema", buildReplySchema(request),
-    "--tools", "",
-    "--strict-mcp-config",
-    "--safe-mode",
-    "--max-turns", MAX_TURNS,
-  ];
 }

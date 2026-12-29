@@ -1,17 +1,10 @@
-import {
-  SpanKind as OTelSpanKind,
-  SpanStatusCode,
-  TraceFlags,
-  type Attributes,
-  type AttributeValue,
-  type HrTime,
-  type SpanContext,
-} from "@opentelemetry/api";
-import { resourceFromAttributes, type Resource } from "@opentelemetry/resources";
-import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 
-import type { TuttiSpan, TuttiSpanAttributes } from "../types.js";
+import { sanitiseSpan } from "../redact.js";
+import type { TuttiSpan } from "../types.js";
+import { resolveSpanNaming, type SpanNamingMode } from "../semconv/mode.js";
+import type { SpanNamingStrategy } from "../semconv/naming.js";
+import { tuttiSpanToReadableSpan } from "./otlp-adapter.js";
 import type { SpanExporter } from "./types.js";
 
 /** Default flush cadence when no spans hit the size threshold. */
@@ -20,13 +13,12 @@ const DEFAULT_FLUSH_INTERVAL_MS = 5_000;
 const DEFAULT_BATCH_SIZE = 100;
 /** Maximum POST attempts per batch before the batch is dropped. */
 const MAX_RETRIES = 3;
-/** Resource attribution applied to every exported batch. */
-const RESOURCE: Resource = resourceFromAttributes({
-  "service.name": "tutti",
-  "telemetry.sdk.name": "@tuttiai/telemetry",
-  "telemetry.sdk.version": "0.1.0",
-  "telemetry.sdk.language": "nodejs",
-});
+/** Default cap on spans held in memory while the collector is slow or down. */
+const DEFAULT_MAX_BUFFERED_SPANS = 10_000;
+/** Default time one POST may take before it is aborted and counted as a failed attempt. */
+const DEFAULT_TIMEOUT_MS = 10_000;
+/** 4xx statuses worth retrying: the request is fine, the collector is busy. */
+const RETRYABLE_CLIENT_STATUSES = new Set([408, 429]);
 
 /** Construction options for {@link OTLPExporter}. */
 export interface OTLPExporterOptions {
@@ -43,134 +35,47 @@ export interface OTLPExporterOptions {
   /** Override the default 100-span batch size. */
   maxBatchSize?: number;
   /**
+   * Per-request timeout in milliseconds. A POST still running after this is
+   * aborted and handled like any other failed attempt (retried, then
+   * reported through {@link onError}). Defaults to 10,000.
+   */
+  timeoutMs?: number;
+  /**
+   * Maximum spans held in memory awaiting a send. When a slow or
+   * unreachable collector lets the buffer reach this size, the oldest spans
+   * are dropped and reported through {@link onError}. Defaults to 10,000.
+   */
+  maxBufferedSpans?: number;
+  /**
    * Optional logger for exporter failures. The exporter never throws;
    * callers that want visibility into dropped batches pass a logger here.
    */
   onError?: (err: unknown, attempt: number) => void;
+  /**
+   * Span-naming convention to export with. `"legacy"` (the default) sends
+   * today's names and attributes unchanged. `"genai"` sends the
+   * OpenTelemetry GenAI semantic-convention names (`invoke_agent {agent}`,
+   * `chat {model}`, `execute_tool {tool}`) and `gen_ai.*` attributes, and
+   * leaves tool input and output out; see {@link genAiSpanNaming}. Only the
+   * exported copy changes: in-process span names stay as they are. Any
+   * other value makes the constructor throw.
+   */
+  semconv?: SpanNamingMode;
 }
 
-/* ------------------------------------------------------------------ */
-/*  TuttiSpan → ReadableSpan adapter                                   */
-/* ------------------------------------------------------------------ */
-
-/** Convert a JS Date into the OTel `[seconds, nanos]` HrTime tuple. */
-function dateToHrTime(d: Date): HrTime {
-  const ms = d.getTime();
-  const seconds = Math.trunc(ms / 1000);
-  // `ms % 1000` — cheaper and more precise than `ms - seconds * 1000`,
-  // which drifts once `ms` nears the 53-bit safe-integer range.
-  const nanos = Math.round((ms % 1000) * 1_000_000);
-  return [seconds, nanos];
-}
-
-/**
- * UUID v4 → 32-char OTLP trace id. UUIDs are 16 bytes (32 hex + 4 dashes);
- * dropping the dashes lands on exactly the byte-count OTLP wants.
- */
-function uuidToTraceId(uuid: string): string {
-  return uuid.replace(/-/g, "");
-}
-
-/**
- * UUID v4 → 16-char OTLP span id. OTLP span ids are 8 bytes (16 hex chars);
- * we take the first 16 hex chars of the UUID. This keeps span ids deterministic
- * (so OTel traces nest correctly via parent_span_id) and the collision rate is
- * negligible per-trace.
- */
-function uuidToSpanId(uuid: string): string {
-  return uuid.replace(/-/g, "").slice(0, 16);
-}
-
-/** Serialise an arbitrary attribute value to something OTel will accept. */
-function toAttributeValue(v: unknown): AttributeValue | undefined {
-  if (v === null || v === undefined) return undefined;
-  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-    return v;
-  }
-  // Arrays of primitives are accepted; everything else gets stringified.
-  if (Array.isArray(v) && v.every((x): x is string => typeof x === "string")) return v;
-  if (Array.isArray(v) && v.every((x): x is number => typeof x === "number")) return v;
-  if (Array.isArray(v) && v.every((x): x is boolean => typeof x === "boolean")) return v;
+/** Reject any endpoint that is not plain http(s), such as `file:`, `data:` or `javascript:`. */
+function assertHttpEndpoint(endpoint: string): void {
+  let protocol: string;
   try {
-    return JSON.stringify(v);
+    protocol = new URL(endpoint).protocol;
   } catch {
-    // Fallback when JSON.stringify throws (circular refs, BigInts); avoid
-    // the default "[object Object]" from String(v) which the linter — and
-    // a human looking at a span attribute — would find equally useless.
-    return Object.prototype.toString.call(v);
+    throw new Error("OTLPExporter: endpoint is not a valid URL, expected http(s)://host/v1/traces");
   }
-}
-
-function tuttiAttrsToOTel(
-  attrs: TuttiSpanAttributes,
-  span: TuttiSpan,
-): Attributes {
-  const entries: Array<[string, AttributeValue]> = [];
-  for (const [k, v] of Object.entries(attrs)) {
-    const av = toAttributeValue(v);
-    if (av !== undefined) entries.push([k, av]);
+  if (protocol !== "http:" && protocol !== "https:") {
+    throw new Error(
+      `OTLPExporter: endpoint scheme "${protocol}" is not allowed, use http: or https:`,
+    );
   }
-  // Surface the tutti-specific `kind` so backends can filter without
-  // having to map our names to OTel SpanKind (we only emit INTERNAL).
-  entries.push(["tutti.kind", span.kind]);
-  return Object.fromEntries(entries);
-}
-
-/** Construct the minimal {@link ReadableSpan} that the JSON serialiser needs. */
-function tuttiSpanToReadableSpan(span: TuttiSpan): ReadableSpan {
-  const traceId = uuidToTraceId(span.trace_id);
-  const spanId = uuidToSpanId(span.span_id);
-  const startTime = dateToHrTime(span.started_at);
-  const endTime = span.ended_at ? dateToHrTime(span.ended_at) : startTime;
-  const durationMs = span.duration_ms ?? 0;
-  const durationSec = Math.trunc(durationMs / 1000);
-  // Same modulo trick as dateToHrTime — avoid subtractive precision loss.
-  const durationNano = Math.round((durationMs % 1000) * 1_000_000);
-
-  const ctx: SpanContext = {
-    traceId,
-    spanId,
-    traceFlags: TraceFlags.SAMPLED,
-  };
-
-  const parentCtx: SpanContext | undefined =
-    span.parent_span_id !== undefined
-      ? {
-          traceId,
-          spanId: uuidToSpanId(span.parent_span_id),
-          traceFlags: TraceFlags.SAMPLED,
-        }
-      : undefined;
-
-  const code =
-    span.status === "ok"
-      ? SpanStatusCode.OK
-      : span.status === "error"
-        ? SpanStatusCode.ERROR
-        : SpanStatusCode.UNSET;
-
-  return {
-    name: span.name,
-    kind: OTelSpanKind.INTERNAL,
-    spanContext: () => ctx,
-    ...(parentCtx !== undefined ? { parentSpanContext: parentCtx } : {}),
-    startTime,
-    endTime,
-    duration: [durationSec, durationNano],
-    status:
-      span.error?.message !== undefined
-        ? { code, message: span.error.message }
-        : { code },
-    attributes: tuttiAttrsToOTel(span.attributes, span),
-    links: [],
-    events: [],
-    ended: span.status !== "running",
-    resource: RESOURCE,
-    instrumentationScope: { name: "@tuttiai/telemetry", version: "0.1.0" },
-    droppedAttributesCount: 0,
-    droppedEventsCount: 0,
-    droppedLinksCount: 0,
-  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,8 +102,23 @@ export class OTLPExporter implements SpanExporter {
   private timer: ReturnType<typeof setInterval> | undefined;
   private inFlight: Promise<void> | undefined;
   private shuttingDown = false;
+  /** Auth headers live in a true private field, so logging or serialising the exporter cannot show them. */
+  readonly #headers: Readonly<Record<string, string>>;
+  private readonly opts: Omit<OTLPExporterOptions, "headers">;
+  private readonly naming: SpanNamingStrategy;
 
-  constructor(private readonly opts: OTLPExporterOptions) {
+  /**
+   * @throws {Error} When `endpoint` is not an `http:` or `https:` URL. The
+   *   message names the scheme only, never the URL, which may carry credentials.
+   * @throws {Error} When `semconv` is set to anything other than `"legacy"` or
+   *   `"genai"`. Both checks run before the flush timer starts.
+   */
+  constructor(options: OTLPExporterOptions) {
+    assertHttpEndpoint(options.endpoint);
+    const { headers, ...opts } = options;
+    this.#headers = { ...headers };
+    this.opts = opts;
+    this.naming = resolveSpanNaming(opts.semconv, "OTLPExporter");
     const intervalMs = opts.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
     this.timer = setInterval(() => {
       void this.flush();
@@ -211,6 +131,7 @@ export class OTLPExporter implements SpanExporter {
     if (this.shuttingDown) return;
     if (span.status === "running") return;
     this.buffer.push(span);
+    this.enforceBufferCap();
     const limit = this.opts.maxBatchSize ?? DEFAULT_BATCH_SIZE;
     if (this.buffer.length >= limit) {
       void this.flush();
@@ -220,18 +141,20 @@ export class OTLPExporter implements SpanExporter {
   async flush(): Promise<void> {
     // Coalesce concurrent flush triggers so we never POST the same batch
     // twice when both the timer and a size-based trigger fire together.
-    if (this.inFlight) {
+    // Spans buffered while a send was in flight are sent by the next pass,
+    // so a shutdown does not lose them.
+    while (this.inFlight || this.buffer.length > 0) {
+      if (this.inFlight) {
+        await this.inFlight;
+        continue;
+      }
+      const batch = this.buffer;
+      this.buffer = [];
+      this.inFlight = this.sendSafely(batch).finally(() => {
+        this.inFlight = undefined;
+      });
       await this.inFlight;
-      return;
     }
-    if (this.buffer.length === 0) return;
-
-    const batch = this.buffer;
-    this.buffer = [];
-    this.inFlight = this.send(batch).finally(() => {
-      this.inFlight = undefined;
-    });
-    await this.inFlight;
   }
 
   async shutdown(): Promise<void> {
@@ -243,9 +166,36 @@ export class OTLPExporter implements SpanExporter {
     await this.flush();
   }
 
+  /** Drop the oldest spans beyond the cap, telling the owner how many. */
+  private enforceBufferCap(): void {
+    const cap = this.opts.maxBufferedSpans ?? DEFAULT_MAX_BUFFERED_SPANS;
+    const excess = this.buffer.length - cap;
+    if (excess <= 0) return;
+    this.buffer.splice(0, excess);
+    this.report(new Error(`OTLP export buffer full: dropped ${excess} oldest span(s)`), 0);
+  }
+
+  /** Call the owner's error sink without letting it throw into the export path. */
+  private report(err: unknown, attempt: number): void {
+    try {
+      this.opts.onError?.(err, attempt);
+    } catch {
+      // A broken logger must not turn an exporter failure into an agent failure.
+    }
+  }
+
+  /** Send a batch; any failure is reported, never thrown. */
+  private async sendSafely(batch: TuttiSpan[]): Promise<void> {
+    try {
+      await this.send(batch);
+    } catch (err) {
+      this.report(err, MAX_RETRIES);
+    }
+  }
+
   private async send(batch: TuttiSpan[]): Promise<void> {
     const payloadBytes = JsonTraceSerializer.serializeRequest(
-      batch.map(tuttiSpanToReadableSpan),
+      batch.map((span) => tuttiSpanToReadableSpan(sanitiseSpan(span), this.naming)),
     );
     if (!payloadBytes) return; // serialiser produced nothing — drop silently
     // Decode to string: JsonTraceSerializer's output is UTF-8 JSON, and
@@ -255,18 +205,28 @@ export class OTLPExporter implements SpanExporter {
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const res = await fetch(this.opts.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...this.opts.headers,
-          },
-          body: payload,
-        });
+        // Abort a hung collector so it cannot stall every later flush.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+        let res: Response;
+        try {
+          res = await fetch(this.opts.endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...this.#headers,
+            },
+            body: payload,
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
         if (res.ok) return;
-        // 4xx is permanent — retry buys nothing. Drop and surface.
-        if (res.status >= 400 && res.status < 500) {
-          this.opts.onError?.(
+        // 4xx is permanent (bad payload, bad auth), except 408 and 429 which
+        // mean "try again later". Drop and surface the permanent ones.
+        if (res.status >= 400 && res.status < 500 && !RETRYABLE_CLIENT_STATUSES.has(res.status)) {
+          this.report(
             new Error(`OTLP export rejected: ${res.status} ${res.statusText}`),
             attempt,
           );
@@ -274,7 +234,7 @@ export class OTLPExporter implements SpanExporter {
         }
         throw new Error(`OTLP export failed: ${res.status} ${res.statusText}`);
       } catch (err) {
-        this.opts.onError?.(err, attempt);
+        this.report(err, attempt);
         if (attempt >= MAX_RETRIES) return;
         // Exponential backoff: 1s, 2s, 4s. Capped by attempt count = 3.
         const delayMs = 1000 * 2 ** (attempt - 1);

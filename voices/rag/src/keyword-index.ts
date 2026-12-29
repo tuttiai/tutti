@@ -85,6 +85,11 @@ export class KeywordIndex {
     this.dirty = true;
   }
 
+  /** The indexed chunk with this id, if any. */
+  get(chunk_id: string): KeywordDoc | undefined {
+    return this.docs.get(chunk_id);
+  }
+
   /** Remove every chunk whose `source_id` metadata matches. */
   removeBySource(source_id: string): number {
     let removed = 0;

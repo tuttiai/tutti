@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { SecretsManager } from "@tuttiai/core";
+import type { StripeRequestOptions } from "./utils/idempotency.js";
 
 // ---------------------------------------------------------------------------
 // Resource shapes — narrow projections of stripe.* objects covering the
@@ -180,7 +181,7 @@ interface CustomersResource {
     description?: string;
     phone?: string;
     metadata?: Record<string, string>;
-  }): Promise<StripeCustomerLike>;
+  }, options?: StripeRequestOptions): Promise<StripeCustomerLike>;
   retrieve(id: string): Promise<StripeCustomerLike>;
   list(params?: {
     limit?: number;
@@ -195,7 +196,7 @@ interface ProductsResource {
     description?: string;
     active?: boolean;
     metadata?: Record<string, string>;
-  }): Promise<StripeProductLike>;
+  }, options?: StripeRequestOptions): Promise<StripeProductLike>;
   list(params?: {
     limit?: number;
     active?: boolean;
@@ -210,7 +211,7 @@ interface PricesResource {
     product: string;
     nickname?: string;
     recurring?: { interval: "day" | "week" | "month" | "year"; interval_count?: number };
-  }): Promise<StripePriceLike>;
+  }, options?: StripeRequestOptions): Promise<StripePriceLike>;
   list(params?: {
     limit?: number;
     product?: string;
@@ -223,7 +224,7 @@ interface PaymentLinksResource {
   create(params: {
     line_items: Array<{ price: string; quantity: number }>;
     metadata?: Record<string, string>;
-  }): Promise<StripePaymentLinkLike>;
+  }, options?: StripeRequestOptions): Promise<StripePaymentLinkLike>;
 }
 
 interface PaymentIntentsResource {
@@ -242,6 +243,7 @@ interface PaymentIntentsResource {
         | "requested_by_customer"
         | "abandoned";
     },
+    options?: StripeRequestOptions,
   ): Promise<StripePaymentIntentLike>;
 }
 
@@ -261,7 +263,7 @@ interface RefundsResource {
     payment_intent?: string;
     amount?: number;
     reason?: "duplicate" | "fraudulent" | "requested_by_customer";
-  }): Promise<StripeRefundLike>;
+  }, options?: StripeRequestOptions): Promise<StripeRefundLike>;
   retrieve(id: string): Promise<StripeRefundLike>;
   list(params?: {
     limit?: number;
@@ -282,6 +284,7 @@ interface SubscriptionsResource {
   cancel(
     id: string,
     params?: { invoice_now?: boolean; prorate?: boolean },
+    options?: StripeRequestOptions,
   ): Promise<StripeSubscriptionLike>;
 }
 
@@ -293,8 +296,16 @@ interface InvoicesResource {
     status?: "draft" | "open" | "paid" | "uncollectible" | "void";
     starting_after?: string;
   }): Promise<StripeListResponse<StripeInvoiceLike>>;
-  finalizeInvoice(id: string): Promise<StripeInvoiceLike>;
-  voidInvoice(id: string): Promise<StripeInvoiceLike>;
+  finalizeInvoice(
+    id: string,
+    params?: Record<string, never>,
+    options?: StripeRequestOptions,
+  ): Promise<StripeInvoiceLike>;
+  voidInvoice(
+    id: string,
+    params?: Record<string, never>,
+    options?: StripeRequestOptions,
+  ): Promise<StripeInvoiceLike>;
 }
 
 interface DisputesResource {

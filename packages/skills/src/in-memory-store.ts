@@ -6,6 +6,7 @@
  * and single-node deployments where losing state on restart is acceptable.
  */
 
+import { copyCandidate, copySkill, copyTrajectory } from "./copy.js";
 import type {
   ApproveCandidateOptions,
   RejectCandidateOptions,
@@ -51,7 +52,7 @@ export class InMemorySkillStore implements SkillStore {
   }
 
   recordTrajectory(trajectory: Trajectory): Promise<void> {
-    this.trajectories.set(trajectory.id, trajectory);
+    this.trajectories.set(trajectory.id, copyTrajectory(trajectory));
     return Promise.resolve();
   }
 
@@ -61,15 +62,20 @@ export class InMemorySkillStore implements SkillStore {
     for (const t of this.trajectories.values()) {
       if (t.agent_name !== agentName) continue;
       if (cutoff !== undefined && t.ended_at.getTime() < cutoff) continue;
-      out.push(t);
+      out.push(copyTrajectory(t));
     }
     out.sort((a, b) => b.ended_at.getTime() - a.ended_at.getTime());
     return Promise.resolve(out);
   }
 
   proposeCandidate(candidate: SkillCandidate): Promise<void> {
-    this.candidates.set(candidate.id, candidate);
-    this.events?.emit({
+    // A reviewed id must stay reviewed: re-proposing it would let a later
+    // approve silently overwrite (or resurrect) the earlier decision.
+    if (this.skills.has(candidate.id)) {
+      return Promise.reject(new Error(`Candidate id "${candidate.id}" was already reviewed; propose it under a new id`));
+    }
+    this.candidates.set(candidate.id, copyCandidate(candidate));
+    this.emit({
       type: "skill:candidate_proposed",
       candidate_id: candidate.id,
       name_suggestion: candidate.name_suggestion,
@@ -79,7 +85,7 @@ export class InMemorySkillStore implements SkillStore {
   }
 
   listCandidates(): Promise<SkillCandidate[]> {
-    const out = Array.from(this.candidates.values());
+    const out = Array.from(this.candidates.values(), copyCandidate);
     out.sort((a, b) => b.proposed_at.getTime() - a.proposed_at.getTime());
     return Promise.resolve(out);
   }
@@ -100,13 +106,13 @@ export class InMemorySkillStore implements SkillStore {
     };
     this.skills.set(skill.id, skill);
     this.candidates.delete(id);
-    this.events?.emit({
+    this.emit({
       type: "skill:approved",
       skill_id: skill.id,
       name: skill.name_suggestion,
       ...(opts.reviewed_by !== undefined ? { reviewed_by: opts.reviewed_by } : {}),
     });
-    return Promise.resolve(skill);
+    return Promise.resolve(copySkill(skill));
   }
 
   rejectCandidate(id: string, opts: RejectCandidateOptions = {}): Promise<void> {
@@ -124,7 +130,7 @@ export class InMemorySkillStore implements SkillStore {
     };
     this.skills.set(skill.id, skill);
     this.candidates.delete(id);
-    this.events?.emit({
+    this.emit({
       type: "skill:rejected",
       candidate_id: id,
       ...(opts.reviewed_by !== undefined ? { reviewed_by: opts.reviewed_by } : {}),
@@ -134,7 +140,7 @@ export class InMemorySkillStore implements SkillStore {
   }
 
   listSkills(agentName?: string): Promise<Skill[]> {
-    const all = Array.from(this.skills.values());
+    const all = Array.from(this.skills.values(), copySkill);
     const filtered = agentName === undefined ? all : all.filter((s) => this.skillCoversAgent(s, agentName));
     filtered.sort((a, b) => b.reviewed_at.getTime() - a.reviewed_at.getTime());
     return Promise.resolve(filtered);
@@ -145,6 +151,15 @@ export class InMemorySkillStore implements SkillStore {
    * stored trajectory belonging to `agentName`. Best-effort — if evidence
    * trajectories have been evicted, the skill is treated as not matching.
    */
+  /** Emit after state has changed; a failing listener must not turn a committed write into an error. */
+  private emit(event: { type: string; [k: string]: unknown }): void {
+    try {
+      this.events?.emit(event);
+    } catch {
+      // Observers are best-effort by design.
+    }
+  }
+
   private skillCoversAgent(skill: Skill, agentName: string): boolean {
     for (const trajectoryId of skill.evidence_trajectory_ids) {
       const trajectory = this.trajectories.get(trajectoryId);

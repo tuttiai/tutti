@@ -416,7 +416,11 @@ export class TuttiRuntime {
    * a `checkpointStore`: approved calls run, a denial ends the run with
    * {@link InterruptDeniedError}, and calls that had already finished are not
    * run again. The resumed run's output lands in its session. A session is
-   * resumed at most once at a time in a process.
+   * resumed at most once at a time in a process. When several runtimes share
+   * the stores, only the one that wins the store's `claimResume` acts on a
+   * resolution (a live run goes on, or the paused run is resumed); the others
+   * stand down, so a tool is never run twice for one approval. A live run
+   * that stands down rejects with {@link RunAbortedError}, and its pause is kept.
    *
    * @param interrupt_id - Id from the `interrupt:requested` event payload.
    * @param status - `"approved"` resumes the tool call; `"denied"`

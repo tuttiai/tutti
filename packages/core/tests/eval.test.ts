@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { EvalRunner } from "../src/eval/runner.js";
 import { toJSON, toMarkdown } from "../src/eval/report.js";
 import type { EvalSuite, EvalReport } from "../src/eval/types.js";
-import type { ScoreConfig, LLMProvider, ChatRequest, ChatResponse, StreamChunk } from "@tuttiai/types";
+import type { ScoreConfig, LLMProvider, ChatResponse, StreamChunk } from "@tuttiai/types";
 
 function fakeProvider(text: string, toolNames: string[] = []): LLMProvider {
   let callNum = 0;

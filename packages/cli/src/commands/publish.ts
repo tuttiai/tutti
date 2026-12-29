@@ -27,6 +27,21 @@ function run(cmd: string, cwd: string): string {
   return execSync(cmd, { cwd, stdio: "pipe", encoding: "utf-8" });
 }
 
+const GITHUB_TIMEOUT_MS = 15_000;
+const MAX_BODY_CHARS = 200;
+
+/** fetch with a timeout, so a stalled connection cannot hang the publish. */
+function githubFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
+}
+
+/** Throw if a GitHub call failed; the response text is redacted and cut short. */
+async function assertOk(res: Response, what: string): Promise<void> {
+  if (res.ok) return;
+  const body = SecretsManager.redact((await res.text()).slice(0, MAX_BODY_CHARS));
+  throw new Error("Failed to " + what + ": " + res.status + " " + body);
+}
+
 function fail(msg: string): never {
   console.error(chalk.red("  " + msg));
   process.exit(1);
@@ -187,7 +202,9 @@ export async function publishCommand(opts: { dryRun?: boolean }): Promise<void> 
     } catch (err) {
       prSpinner.fail("Failed to open PR");
       const msg = err instanceof Error ? err.message : String(err);
-      logger.error({ error: msg }, "Registry PR failed");
+      logger.error({ error: SecretsManager.redact(msg) }, "Registry PR failed");
+      console.error(chalk.dim("  " + name + "@" + version + " is published to npm; open the registry PR manually: github.com/tuttiai/voices"));
+      process.exit(1);
     }
   } else {
     console.log();
@@ -206,7 +223,8 @@ export async function publishCommand(opts: { dryRun?: boolean }): Promise<void> 
   console.log();
 }
 
-async function openRegistryPR(
+/** Open a PR adding the voice to the Repertoire registry; throws on any failed GitHub call. */
+export async function openRegistryPR(
   packageName: string,
   version: string,
   description: string,
@@ -219,7 +237,7 @@ async function openRegistryPR(
   const isOfficial = packageName.startsWith("@tuttiai/");
 
   // 1. Get current voices.json content and SHA
-  const fileRes = await fetch(
+  const fileRes = await githubFetch(
     "https://api.github.com/repos/" + owner + "/" + repo + "/contents/voices.json",
     { headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github.v3+json" } },
   );
@@ -261,7 +279,7 @@ async function openRegistryPR(
   const updatedContent = Buffer.from(JSON.stringify(registry, null, 2) + "\n").toString("base64");
 
   // 3. Get default branch SHA
-  const mainRes = await fetch(
+  const mainRes = await githubFetch(
     "https://api.github.com/repos/" + owner + "/" + repo + "/git/ref/heads/main",
     { headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github.v3+json" } },
   );
@@ -269,14 +287,16 @@ async function openRegistryPR(
   const mainData = (await mainRes.json()) as { object: { sha: string } };
 
   // 4. Create branch
-  await fetch("https://api.github.com/repos/" + owner + "/" + repo + "/git/refs", {
+  const branchRes = await githubFetch("https://api.github.com/repos/" + owner + "/" + repo + "/git/refs", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({ ref: "refs/heads/" + branch, sha: mainData.object.sha }),
   });
 
+  await assertOk(branchRes, "create branch");
+
   // 5. Update voices.json on the new branch
-  await fetch(
+  const updateRes = await githubFetch(
     "https://api.github.com/repos/" + owner + "/" + repo + "/contents/voices.json",
     {
       method: "PUT",
@@ -290,8 +310,10 @@ async function openRegistryPR(
     },
   );
 
+  await assertOk(updateRes, "update voices.json");
+
   // 6. Create PR
-  const prRes = await fetch("https://api.github.com/repos/" + owner + "/" + repo + "/pulls", {
+  const prRes = await githubFetch("https://api.github.com/repos/" + owner + "/" + repo + "/pulls", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -302,10 +324,7 @@ async function openRegistryPR(
     }),
   });
 
-  if (!prRes.ok) {
-    const err = await prRes.text();
-    throw new Error("Failed to create PR: " + prRes.status + " " + err);
-  }
+  await assertOk(prRes, "create PR");
 
   const prData = (await prRes.json()) as { html_url: string };
   return prData.html_url;

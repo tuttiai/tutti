@@ -27,6 +27,7 @@ import {
   type InterruptWire,
 } from "@tuttiai/types";
 
+import { serverRequestSignal } from "../request-timeout.js";
 import { expectShape, readServerJson, type ResponseSource } from "../server-response.js";
 
 import {
@@ -116,6 +117,7 @@ async function httpJson(opts: InterruptsOptions, req: HttpRequest): Promise<Http
   try {
     res = await fetch(url, {
       method: req.method,
+      signal: serverRequestSignal(),
       headers: {
         "Content-Type": "application/json",
         ...resolveAuthHeader(opts),

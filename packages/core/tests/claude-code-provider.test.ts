@@ -11,6 +11,7 @@ import type { ChatRequest, StreamChunk } from "@tuttiai/types";
 
 import { ClaudeCodeProvider } from "../src/providers/claude-code.js";
 import type { ClaudeCodeInvocation, ClaudeCodeRunResult } from "../src/providers/claude-code-process.js";
+import { EMPTY_REPLY_RETRY } from "../src/providers/claude-code-protocol.js";
 import { AuthenticationError, ProviderError, RateLimitError, RunAbortedError } from "../src/errors.js";
 
 const weatherTool = {
@@ -226,6 +227,59 @@ describe("ClaudeCodeProvider", () => {
       expect(lastInvocation().args).toContain("--no-session-persistence");
       expect(lastInvocation().args).not.toContain("--resume");
       expect(lastInvocation().stdin).toContain("Weather in Paris?");
+    });
+  });
+
+  describe("empty reply", () => {
+    const empty = { structured_output: { text: "", tool_calls: [] } };
+    const answer = { structured_output: { text: "DELEGATE investigator: check the settings.", tool_calls: [] } };
+
+    it("asks again in the same session, says why, and reports both calls' usage", async () => {
+      runner.mockResolvedValueOnce(cliResult(empty)).mockResolvedValueOnce(cliResult(answer));
+      const response = await provider().chat(baseRequest);
+      expect(response.content).toEqual([{ type: "text", text: "DELEGATE investigator: check the settings." }]);
+      expect(runner).toHaveBeenCalledTimes(2);
+      expect(argAfter("--resume")).toBe("sess-1");
+      expect(lastInvocation().stdin).toBe(EMPTY_REPLY_RETRY);
+      expect(response.usage).toEqual({
+        input_tokens: 270,
+        output_tokens: 40,
+        cache_read_input_tokens: 60,
+        cache_creation_input_tokens: 10,
+      });
+    });
+
+    it("accepts a retried reply that asks for tools", async () => {
+      runner
+        .mockResolvedValueOnce(cliResult(empty))
+        .mockResolvedValueOnce(cliResult({ structured_output: { text: "", tool_calls: [{ name: "get_weather", input: { city: "Paris" } }] } }));
+      const response = await provider().chat(baseRequest);
+      expect(response.stop_reason).toBe("tool_use");
+    });
+
+    it("fails rather than end the turn with nothing when the second reply is empty too", async () => {
+      runner.mockResolvedValue(cliResult(empty));
+      await expect(provider().chat(baseRequest)).rejects.toThrow(/no text and no tool call, twice/);
+      expect(runner).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends the whole conversation with the note when sessions are off", async () => {
+      runner.mockResolvedValueOnce(cliResult(empty)).mockResolvedValueOnce(cliResult(answer));
+      await new ClaudeCodeProvider({ runner, cwd: "/work", reuse_sessions: false }).chat(baseRequest);
+      expect(lastInvocation().args).not.toContain("--resume");
+      expect(lastInvocation().stdin).toContain("Weather in Paris?");
+      expect(lastInvocation().stdin.endsWith(EMPTY_REPLY_RETRY)).toBe(true);
+    });
+
+    it("sends the whole conversation with the note when the CLI lost the session", async () => {
+      runner
+        .mockResolvedValueOnce(cliResult(empty))
+        .mockResolvedValueOnce({ exit_code: 1, stdout: "", stderr: "No conversation found with session ID: sess-1\n", timed_out: false })
+        .mockResolvedValueOnce(cliResult(answer));
+      const response = await provider().chat(baseRequest);
+      expect(response.content).toHaveLength(1);
+      expect(lastInvocation().args).not.toContain("--resume");
+      expect(lastInvocation().stdin.endsWith(EMPTY_REPLY_RETRY)).toBe(true);
     });
   });
 

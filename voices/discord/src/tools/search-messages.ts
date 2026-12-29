@@ -2,11 +2,13 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE } from "../utils/render.js";
 import { discordErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
-  channel_id: z.string().min(1).describe("ID of the channel to search"),
-  query: z.string().min(1).describe("Case-insensitive substring to match in message content"),
+  channel_id: snowflakeSchema.describe("ID of the channel to search"),
+  query: z.string().min(1).max(500).describe("Case-insensitive substring to match in message content"),
   limit: z
     .number()
     .int()
@@ -65,10 +67,10 @@ export function createSearchMessagesTool(
           const when = new Date(m.createdTimestamp).toISOString();
           return `${m.id} · @${m.author.username} · ${when}\n${truncate(m.content, 200)}`;
         });
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n\n")}` };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `channel ${input.channel_id}`),
+          content: discordErrorMessage(error, `channel ${input.channel_id}`, client.secrets),
           is_error: true,
         };
       }

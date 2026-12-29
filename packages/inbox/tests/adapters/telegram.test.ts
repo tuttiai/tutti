@@ -110,11 +110,34 @@ describe("TelegramInboxAdapter", () => {
         platform: "telegram",
         platform_user_id: "7",
         platform_chat_id: "42",
+        platform_message_id: "1",
         text: "hello",
         timestamp: 1700000000_000,
         raw: expect.any(Object) as unknown,
       },
     ]);
+  });
+
+  it("drops messages sent by other bots so two bots cannot reply to each other forever", async () => {
+    const bot = makeMockBot();
+    const adapter = new TelegramInboxAdapter({
+      token: "tok-bot-loop",
+      clientFactory: makeFactory(bot),
+    });
+    const received: InboxMessage[] = [];
+    await adapter.start(async (msg) => {
+      received.push(msg);
+    });
+    await bot.emitText({
+      message: {
+        message_id: 3,
+        date: 1700000000,
+        text: "beep",
+        chat: { id: 42 },
+        from: { id: 8, username: "other_bot", is_bot: true },
+      },
+    });
+    expect(received).toEqual([]);
   });
 
   it("drops messages from anonymous channel admins (no `from`)", async () => {

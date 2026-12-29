@@ -1,0 +1,72 @@
+---
+title: "Linear Voice"
+description: "@tuttiai/linear: search, read, file and update Linear issues, comment, link URLs and upload files"
+sidebar:
+  order: 18
+---
+
+The Linear voice gives an agent a Linear workspace as the user who created one personal API key:
+search issues for duplicates, read them, file and update them, comment, link URLs and upload
+files. It calls Linear's GraphQL API with `fetch`. Team keys, label names, status names, people
+and projects are resolved to ids inside the voice, so the agent works in names.
+
+## Installation
+
+```bash
+npx tutti-ai add linear
+```
+
+## Required permissions
+
+```ts
+permissions: ["network"]
+```
+
+Add `"filesystem"` when `files_dir` is set, because `upload_file` then reads from that directory.
+
+## Required environment variables
+
+| Var | Description |
+| --- | ----------- |
+| `LINEAR_API_KEY` | Personal API key (`lin_api_...`), unless `api_key` is passed |
+
+```bash title=".env"
+LINEAR_API_KEY=lin_api_...
+```
+
+Create a dedicated user for the agent, make it a member of the teams it files into, and create
+the key under **Settings**, **Security & access**, **Personal API keys** while signed in as it.
+
+## Configuration
+
+```ts
+import { SecretsManager } from "@tuttiai/core";
+import { LinearVoice } from "@tuttiai/linear";
+
+new LinearVoice({
+  api_key: SecretsManager.optional("LINEAR_API_KEY"), // optional; falls back to LINEAR_API_KEY
+  files_dir: "/data/files", // optional; enables upload_file
+  max_upload_bytes: 20 * 1024 * 1024, // optional; at most 100 MiB
+});
+```
+
+## Tools
+
+| Tool | Destructive | Description |
+|---|---|---|
+| `search_issues` | no | Keyword search with team, label, state and open-only filters |
+| `get_issue` | no | One issue with attachments and the first comments |
+| `create_issue` | yes | A new issue, names resolved to ids |
+| `update_issue` | yes | Status, labels added or removed, assignee, title, description |
+| `add_comment` | yes | A markdown comment |
+| `list_labels` | no | A team's and the workspace's labels |
+| `list_statuses` | no | A team's workflow states with their type |
+| `upload_file` | yes | A file from `files_dir` uploaded to Linear; returns the asset URL and a markdown snippet |
+| `attach_url` | yes | A URL, such as a Slack permalink, linked to an issue |
+
+## Files
+
+`upload_file` takes a `path` that must resolve inside `files_dir`; traversal and symlinks out of
+it are refused, and the file may not exceed `max_upload_bytes`. A voice that saves downloads into
+the same directory therefore hands files to Linear without the bytes passing through the model.
+Issue titles, descriptions and comments in results were written by other people; the runtime fences tool results as it does for every voice.

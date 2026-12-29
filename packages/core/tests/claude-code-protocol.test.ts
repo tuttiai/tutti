@@ -45,6 +45,15 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toContain("tool_calls");
     expect(prompt).toContain("StructuredOutput");
   });
+
+  it("says text outside StructuredOutput is discarded, so progress and hand-off lines go in text", () => {
+    for (const request of [withTools, textOnly]) {
+      expect(buildSystemPrompt(request)).toContain("outside StructuredOutput is discarded");
+    }
+    const prompt = buildSystemPrompt(withTools);
+    expect(prompt).toContain("progress line or hand-off");
+    expect(prompt).not.toContain('leave "text" empty');
+  });
 });
 
 describe("buildPrompt", () => {

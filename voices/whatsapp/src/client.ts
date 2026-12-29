@@ -262,10 +262,12 @@ export class WhatsAppClientWrapper {
     const redact = this.options.redactRawText ?? true;
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
-        const value = change.value;
+        // A signed payload can still carry a malformed change; skip it
+        // rather than let one bad entry drop the messages after it.
+        const value = change?.value;
         // Status updates are delivery receipts — skip; they're not
         // user-authored messages and inbox consumers don't care.
-        if (!value.messages) continue;
+        if (!value || !Array.isArray(value.messages)) continue;
         for (const msg of value.messages) {
           await this.dispatchMessage(msg, redact);
         }
@@ -356,7 +358,7 @@ export interface WhatsAppClientOptions {
 }
 
 export type WhatsAppClient =
-  | { kind: "ready"; wrapper: WhatsAppClientWrapper }
+  | { kind: "ready"; wrapper: WhatsAppClientWrapper; secrets?: readonly string[] }
   | { kind: "missing"; message: string };
 
 export function createWhatsAppClient(options: WhatsAppClientOptions): WhatsAppClient {
@@ -402,5 +404,6 @@ export function createWhatsAppClient(options: WhatsAppClientOptions): WhatsAppCl
   return {
     kind: "ready",
     wrapper: WhatsAppClientWrapper.forKey(key, wrapperOptions),
+    secrets: [accessToken, verifyToken, appSecret],
   };
 }

@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE } from "../utils/render.js";
 import { discordErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
-  guild_id: z.string().min(1).describe("ID of the server (guild) to list channels from"),
+  guild_id: snowflakeSchema.describe("ID of the server (guild) to list channels from"),
 });
 
 // discord.js ChannelType.GuildText === 0, GuildAnnouncement === 5, PublicThread === 11,
@@ -42,10 +44,10 @@ export function createListChannelsTool(client: DiscordClient): Tool<z.infer<type
           const topic = ch.topic ? ` — ${truncate(ch.topic, 120)}` : "";
           return `${ch.id} · #${ch.name}${topic}`;
         });
-        return { content: `${header}\n\n${lines.join("\n")}` };
+        return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n")}` };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `guild ${input.guild_id}`),
+          content: discordErrorMessage(error, `guild ${input.guild_id}`, client.secrets),
           is_error: true,
         };
       }

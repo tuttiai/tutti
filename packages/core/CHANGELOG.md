@@ -103,6 +103,11 @@
 
 ## [Unreleased]
 
+### Patch Changes
+
+- `PostgresInterruptStore` starts for a database role that does not own the table: the schema setup checks for the `resume_claimed_at` column and the pending index first, and a missing one a role cannot add fails with a redacted error naming the column and the migration to run as the owner (#175).
+- Several approvals of one turn resolved on different runtimes at the same moment no longer run a tool twice: every runtime claims the same approval of the turn (#175).
+
 ### Minor Changes
 
 - Recognise `AgentConfig.model === 'auto'` as an agent-level smart-routing opt-in. The runtime delegates per-call model selection to the score's `SmartProvider` (from `@tuttiai/router`), throws clearly at run start when no SmartProvider is configured, and tags `llm.completion` spans with `auto_routed: true` plus the resolved model. Cost budgets price each call at the chosen tier's rate so `max_cost_usd` behaves the same whether the model is fixed or `'auto'`. Mixed-mode scores (some agents on `'auto'`, others fixed) work without extra wiring.

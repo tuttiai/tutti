@@ -36,13 +36,13 @@ const ctx: ToolContext = { session_id: "test", agent_name: "test" };
 
 function makeMessage(overrides: Partial<DiscordMessageLike> = {}): DiscordMessageLike {
   return {
-    id: overrides.id ?? "m1",
-    channelId: overrides.channelId ?? "c1",
-    guildId: overrides.guildId ?? "g1",
+    id: overrides.id ?? "3001",
+    channelId: overrides.channelId ?? "1001",
+    guildId: overrides.guildId ?? "2001",
     content: overrides.content ?? "hello",
     createdTimestamp: overrides.createdTimestamp ?? 1_700_000_000_000,
     editedTimestamp: overrides.editedTimestamp ?? null,
-    author: overrides.author ?? { id: "u1", username: "alice" },
+    author: overrides.author ?? { id: "4001", username: "alice" },
     edit: overrides.edit ?? vi.fn(async (c: string) => makeMessage({ ...overrides, content: c })),
     delete: overrides.delete ?? vi.fn(async () => undefined),
     react: overrides.react ?? vi.fn(async () => undefined),
@@ -59,9 +59,9 @@ interface MockChannel extends DiscordTextChannelLike {
 
 function makeChannel(overrides: Partial<MockChannel> = {}): MockChannel {
   return {
-    id: overrides.id ?? "c1",
+    id: overrides.id ?? "1001",
     name: overrides.name ?? "general",
-    guildId: overrides.guildId ?? "g1",
+    guildId: overrides.guildId ?? "2001",
     send: overrides.send ?? vi.fn(),
     messages: overrides.messages ?? {
       fetch: vi.fn(),
@@ -77,11 +77,11 @@ interface MockGuild extends DiscordGuildLike {
 
 function makeGuild(overrides: Partial<MockGuild> = {}): MockGuild {
   return {
-    id: overrides.id ?? "g1",
+    id: overrides.id ?? "2001",
     name: overrides.name ?? "My Server",
     memberCount: overrides.memberCount ?? 42,
     createdTimestamp: overrides.createdTimestamp ?? 1_600_000_000_000,
-    iconURL: overrides.iconURL ?? vi.fn(() => "https://cdn.discordapp.com/icons/g1/x.png"),
+    iconURL: overrides.iconURL ?? vi.fn(() => "https://cdn.discordapp.com/icons/2001/x.png"),
     channels: overrides.channels ?? { fetch: vi.fn() },
     members: overrides.members ?? { fetch: vi.fn() },
   };
@@ -187,7 +187,7 @@ describe("DiscordVoice", () => {
     const post = voice.tools.find((t) => t.name === "post_message");
     expect(post).toBeDefined();
     await post!.execute(
-      post!.parameters.parse({ channel_id: "c1", content: "hi" }),
+      post!.parameters.parse({ channel_id: "1001", content: "hi" }),
       ctx,
     );
     await voice.teardown();
@@ -321,14 +321,14 @@ function makeBotMessage(
   overrides: Partial<DiscordMessageLike> & { author?: Partial<DiscordMessageLike["author"]> } = {},
 ): DiscordMessageLike {
   return {
-    id: overrides.id ?? "m1",
-    channelId: overrides.channelId ?? "c1",
+    id: overrides.id ?? "3001",
+    channelId: overrides.channelId ?? "1001",
     guildId: overrides.guildId ?? null,
     content: overrides.content ?? "hello",
     createdTimestamp: overrides.createdTimestamp ?? 1_700_000_000_000,
     editedTimestamp: overrides.editedTimestamp ?? null,
     author: {
-      id: overrides.author?.id ?? "u1",
+      id: overrides.author?.id ?? "4001",
       username: overrides.author?.username ?? "alice",
       bot: overrides.author?.bot ?? false,
     },
@@ -383,11 +383,11 @@ describe("DiscordClientWrapper.subscribeMessage", () => {
     const offA = wrapper.subscribeMessage(a);
     wrapper.subscribeMessage(b);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    await mock.emitMessage(makeBotMessage({ id: "m1" }));
+    await mock.emitMessage(makeBotMessage({ id: "3001" }));
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).toHaveBeenCalledTimes(1);
     offA();
-    await mock.emitMessage(makeBotMessage({ id: "m2" }));
+    await mock.emitMessage(makeBotMessage({ id: "3002" }));
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).toHaveBeenCalledTimes(2);
   });
@@ -439,7 +439,7 @@ describe("auth gating", () => {
     const missing: DiscordClient = { kind: "missing", message: "Discord not configured." };
     const tool = createPostMessageTool(missing);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", content: "hi" }),
+      tool.parameters.parse({ channel_id: "1001", content: "hi" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -449,7 +449,7 @@ describe("auth gating", () => {
   it("list_messages returns is_error when no token configured", async () => {
     const missing: DiscordClient = { kind: "missing", message: "Discord not configured." };
     const tool = createListMessagesTool(missing);
-    const result = await tool.execute(tool.parameters.parse({ channel_id: "c1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ channel_id: "1001" }), ctx);
     expect(result.is_error).toBe(true);
     expect(result.content).toContain("not configured");
   });
@@ -461,17 +461,17 @@ describe("auth gating", () => {
 
 describe("post_message", () => {
   it("posts a simple message and returns id + url", async () => {
-    const sent = makeMessage({ id: "m42", channelId: "c1", guildId: "g1" });
+    const sent = makeMessage({ id: "3042", channelId: "1001", guildId: "2001" });
     const channel = makeChannel({ send: vi.fn(async () => sent) });
     env.mock.channels.fetch.mockResolvedValue(channel);
 
     const tool = createPostMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", content: "hi there" }),
+      tool.parameters.parse({ channel_id: "1001", content: "hi there" }),
       ctx,
     );
     expect(result.is_error).toBeUndefined();
-    expect(result.content).toContain("m42");
+    expect(result.content).toContain("3042");
     expect(result.content).toContain("#general");
     expect(channel.send).toHaveBeenCalledWith({ content: "hi there" });
   });
@@ -482,12 +482,12 @@ describe("post_message", () => {
 
     const tool = createPostMessageTool(env.client);
     await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", content: "reply", reply_to_message_id: "m99" }),
+      tool.parameters.parse({ channel_id: "1001", content: "reply", reply_to_message_id: "3099" }),
       ctx,
     );
     expect(channel.send).toHaveBeenCalledWith({
       content: "reply",
-      reply: { messageReference: "m99" },
+      reply: { messageReference: "3099" },
     });
   });
 
@@ -495,7 +495,7 @@ describe("post_message", () => {
     env.mock.channels.fetch.mockResolvedValue(null);
     const tool = createPostMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "cX", content: "x" }),
+      tool.parameters.parse({ channel_id: "1099", content: "x" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -508,7 +508,7 @@ describe("post_message", () => {
     );
     const tool = createPostMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", content: "x" }),
+      tool.parameters.parse({ channel_id: "1001", content: "x" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -523,8 +523,8 @@ describe("post_message", () => {
 
 describe("edit_message", () => {
   it("edits a message", async () => {
-    const editFn = vi.fn(async (c: string) => makeMessage({ id: "m1", content: c }));
-    const msg = makeMessage({ id: "m1", edit: editFn });
+    const editFn = vi.fn(async (c: string) => makeMessage({ id: "3001", content: c }));
+    const msg = makeMessage({ id: "3001", edit: editFn });
     const channel = makeChannel({
       messages: { fetch: vi.fn(async () => msg) },
     });
@@ -532,11 +532,11 @@ describe("edit_message", () => {
 
     const tool = createEditMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m1", content: "new text" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3001", content: "new text" }),
       ctx,
     );
     expect(result.is_error).toBeUndefined();
-    expect(result.content).toContain("Edited message m1");
+    expect(result.content).toContain("Edited message 3001");
     expect(editFn).toHaveBeenCalledWith("new text");
   });
 
@@ -551,7 +551,7 @@ describe("edit_message", () => {
     env.mock.channels.fetch.mockResolvedValue(channel);
     const tool = createEditMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m1", content: "x" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3001", content: "x" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -566,16 +566,16 @@ describe("edit_message", () => {
 describe("delete_message", () => {
   it("deletes and confirms by id", async () => {
     const del = vi.fn(async () => undefined);
-    const msg = makeMessage({ id: "m2", delete: del });
+    const msg = makeMessage({ id: "3002", delete: del });
     const channel = makeChannel({ messages: { fetch: vi.fn(async () => msg) } });
     env.mock.channels.fetch.mockResolvedValue(channel);
 
     const tool = createDeleteMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m2" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3002" }),
       ctx,
     );
-    expect(result.content).toBe("Deleted message m2");
+    expect(result.content).toBe("Deleted message 3002");
     expect(del).toHaveBeenCalled();
   });
 
@@ -583,7 +583,7 @@ describe("delete_message", () => {
     env.mock.channels.fetch.mockResolvedValue(null);
     const tool = createDeleteMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "cX", message_id: "m1" }),
+      tool.parameters.parse({ channel_id: "1099", message_id: "3001" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -598,13 +598,13 @@ describe("delete_message", () => {
 describe("add_reaction", () => {
   it("reacts with a unicode emoji", async () => {
     const react = vi.fn(async () => undefined);
-    const msg = makeMessage({ id: "m3", react });
+    const msg = makeMessage({ id: "3003", react });
     const channel = makeChannel({ messages: { fetch: vi.fn(async () => msg) } });
     env.mock.channels.fetch.mockResolvedValue(channel);
 
     const tool = createAddReactionTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m3", emoji: "👍" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3003", emoji: "👍" }),
       ctx,
     );
     expect(result.content).toContain("Reacted with 👍");
@@ -620,7 +620,7 @@ describe("add_reaction", () => {
     env.mock.channels.fetch.mockResolvedValue(channel);
     const tool = createAddReactionTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m3", emoji: "👍" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3003", emoji: "👍" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -635,14 +635,14 @@ describe("add_reaction", () => {
 describe("list_messages", () => {
   it("formats a multi-message list with author + preview", async () => {
     const ms = new Map<string, DiscordMessageLike>([
-      ["m1", makeMessage({ id: "m1", content: "first", author: { id: "u1", username: "alice" } })],
-      ["m2", makeMessage({ id: "m2", content: "second", author: { id: "u2", username: "bob" } })],
+      ["3001", makeMessage({ id: "3001", content: "first", author: { id: "4001", username: "alice" } })],
+      ["3002", makeMessage({ id: "3002", content: "second", author: { id: "4002", username: "bob" } })],
     ]);
     const channel = makeChannel({ messages: { fetch: vi.fn(async () => ms) } });
     env.mock.channels.fetch.mockResolvedValue(channel);
 
     const tool = createListMessagesTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ channel_id: "c1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ channel_id: "1001" }), ctx);
     expect(result.content).toContain("2 messages in #general");
     expect(result.content).toContain("@alice");
     expect(result.content).toContain("@bob");
@@ -654,7 +654,7 @@ describe("list_messages", () => {
     const channel = makeChannel({ messages: { fetch: vi.fn(async () => new Map()) } });
     env.mock.channels.fetch.mockResolvedValue(channel);
     const tool = createListMessagesTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ channel_id: "c1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ channel_id: "1001" }), ctx);
     expect(result.is_error).toBeUndefined();
     expect(result.content).toContain("No messages");
   });
@@ -666,14 +666,14 @@ describe("list_messages", () => {
     const tool = createListMessagesTool(env.client);
     await tool.execute(
       tool.parameters.parse({
-        channel_id: "c1",
+        channel_id: "1001",
         limit: 10,
-        before: "m99",
-        after: "m1",
+        before: "3099",
+        after: "3001",
       }),
       ctx,
     );
-    expect(fetchFn).toHaveBeenCalledWith({ limit: 10, before: "m99", after: "m1" });
+    expect(fetchFn).toHaveBeenCalledWith({ limit: 10, before: "3099", after: "3001" });
   });
 
   it("returns is_error on API failure", async () => {
@@ -681,7 +681,7 @@ describe("list_messages", () => {
       Object.assign(new Error("auth"), { status: 401 }),
     );
     const tool = createListMessagesTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ channel_id: "c1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ channel_id: "1001" }), ctx);
     expect(result.is_error).toBe(true);
     expect(result.content).toContain("authentication failed");
   });
@@ -694,13 +694,13 @@ describe("list_messages", () => {
 describe("get_message", () => {
   it("renders a full message block with bot badge + URL", async () => {
     const msg = makeMessage({
-      id: "m5",
+      id: "3005",
       content: "Hello, world",
-      author: { id: "u1", username: "alice-bot", bot: true },
+      author: { id: "4001", username: "alice-bot", bot: true },
       createdTimestamp: Date.parse("2026-01-01T00:00:00Z"),
       editedTimestamp: Date.parse("2026-01-02T00:00:00Z"),
-      channelId: "c1",
-      guildId: "g1",
+      channelId: "1001",
+      guildId: "2001",
     });
     const channel = makeChannel({
       messages: { fetch: vi.fn(async () => msg) },
@@ -710,15 +710,15 @@ describe("get_message", () => {
 
     const tool = createGetMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m5" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3005" }),
       ctx,
     );
-    expect(result.content).toContain("Message m5");
+    expect(result.content).toContain("Message 3005");
     expect(result.content).toContain("@alice-bot [bot]");
     expect(result.content).toContain("#general");
     expect(result.content).toContain("Edited:");
     expect(result.content).toContain("Hello, world");
-    expect(result.content).toContain("https://discord.com/channels/g1/c1/m5");
+    expect(result.content).toContain("https://discord.com/channels/2001/1001/3005");
   });
 
   it("uses '(no text content)' when content is empty", async () => {
@@ -727,7 +727,7 @@ describe("get_message", () => {
     env.mock.channels.fetch.mockResolvedValue(channel);
     const tool = createGetMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", message_id: "m1" }),
+      tool.parameters.parse({ channel_id: "1001", message_id: "3001" }),
       ctx,
     );
     expect(result.content).toContain("(no text content)");
@@ -741,10 +741,10 @@ describe("get_message", () => {
 describe("list_channels", () => {
   it("lists text-capable channels and skips voice/null", async () => {
     const channels = new Map<string, { id: string; name: string; type: number; topic?: string | null } | null>([
-      ["c1", { id: "c1", name: "general", type: 0, topic: "chit chat" }],
-      ["c2", { id: "c2", name: "voice-room", type: 2 }], // GuildVoice — filtered out
-      ["c3", { id: "c3", name: "news", type: 5 }],
-      ["c4", null], // a null entry from partial fetch
+      ["1001", { id: "1001", name: "general", type: 0, topic: "chit chat" }],
+      ["1002", { id: "1002", name: "voice-room", type: 2 }], // GuildVoice — filtered out
+      ["1003", { id: "1003", name: "news", type: 5 }],
+      ["1004", null], // a null entry from partial fetch
     ]);
     const guild = makeGuild({
       channels: { fetch: vi.fn(async () => channels) },
@@ -752,7 +752,7 @@ describe("list_channels", () => {
     env.mock.guilds.fetch.mockResolvedValue(guild);
 
     const tool = createListChannelsTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "g1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2001" }), ctx);
     expect(result.content).toContain("2 text channels");
     expect(result.content).toContain("#general");
     expect(result.content).toContain("chit chat");
@@ -766,7 +766,7 @@ describe("list_channels", () => {
     });
     env.mock.guilds.fetch.mockResolvedValue(guild);
     const tool = createListChannelsTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "g1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2001" }), ctx);
     expect(result.content).toContain("No text channels");
   });
 
@@ -775,7 +775,7 @@ describe("list_channels", () => {
       Object.assign(new Error("missing"), { status: 404 }),
     );
     const tool = createListChannelsTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "gX" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2099" }), ctx);
     expect(result.is_error).toBe(true);
     expect(result.content).toContain("Not found");
   });
@@ -789,10 +789,10 @@ describe("list_members", () => {
   it("formats members with roles, bot badge and join timestamp", async () => {
     const members = new Map([
       [
-        "u1",
+        "4001",
         {
-          id: "u1",
-          user: { id: "u1", username: "alice" },
+          id: "4001",
+          user: { id: "4001", username: "alice" },
           joinedTimestamp: Date.parse("2026-01-01T00:00:00Z"),
           roles: {
             cache: new Map([
@@ -803,10 +803,10 @@ describe("list_members", () => {
         },
       ],
       [
-        "u2",
+        "4002",
         {
-          id: "u2",
-          user: { id: "u2", username: "botly", bot: true },
+          id: "4002",
+          user: { id: "4002", username: "botly", bot: true },
           joinedTimestamp: null,
           roles: { cache: new Map() },
         },
@@ -816,7 +816,7 @@ describe("list_members", () => {
     env.mock.guilds.fetch.mockResolvedValue(guild);
 
     const tool = createListMembersTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "g1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2001" }), ctx);
     expect(result.content).toContain("2 members");
     expect(result.content).toContain("@alice");
     expect(result.content).toContain("roles: Admin");
@@ -829,7 +829,7 @@ describe("list_members", () => {
     const guild = makeGuild({ members: { fetch: vi.fn(async () => new Map()) } });
     env.mock.guilds.fetch.mockResolvedValue(guild);
     const tool = createListMembersTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "g1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2001" }), ctx);
     expect(result.content).toContain("missing intent");
   });
 });
@@ -841,12 +841,12 @@ describe("list_members", () => {
 describe("send_dm", () => {
   it("delivers a DM via user.send()", async () => {
     const sendFn = vi.fn(async () => makeMessage({ id: "dm1" }));
-    const user: DiscordUserLike = { id: "u9", username: "target", send: sendFn };
+    const user: DiscordUserLike = { id: "4009", username: "target", send: sendFn };
     env.mock.users.fetch.mockResolvedValue(user);
 
     const tool = createSendDmTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ user_id: "u9", content: "hi!" }),
+      tool.parameters.parse({ user_id: "4009", content: "hi!" }),
       ctx,
     );
     expect(result.content).toContain("Sent DM dm1 to @target");
@@ -859,7 +859,7 @@ describe("send_dm", () => {
     );
     const tool = createSendDmTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ user_id: "uX", content: "x" }),
+      tool.parameters.parse({ user_id: "4099", content: "x" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -875,9 +875,9 @@ describe("search_messages", () => {
   it("filters the scan window to case-insensitive substring matches", async () => {
     const fetchFn = vi.fn(async () =>
       new Map([
-        ["m1", makeMessage({ id: "m1", content: "Hello World" })],
-        ["m2", makeMessage({ id: "m2", content: "boring" })],
-        ["m3", makeMessage({ id: "m3", content: "hello again" })],
+        ["3001", makeMessage({ id: "3001", content: "Hello World" })],
+        ["3002", makeMessage({ id: "3002", content: "boring" })],
+        ["3003", makeMessage({ id: "3003", content: "hello again" })],
       ]),
     );
     const channel = makeChannel({ messages: { fetch: fetchFn } });
@@ -885,13 +885,13 @@ describe("search_messages", () => {
 
     const tool = createSearchMessagesTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", query: "hello" }),
+      tool.parameters.parse({ channel_id: "1001", query: "hello" }),
       ctx,
     );
     expect(result.content).toContain("2 matches");
-    expect(result.content).toContain("m1");
-    expect(result.content).toContain("m3");
-    expect(result.content).not.toContain("m2");
+    expect(result.content).toContain("3001");
+    expect(result.content).toContain("3003");
+    expect(result.content).not.toContain("3002");
     expect(fetchFn).toHaveBeenCalledWith({ limit: 100 }); // scan window
   });
 
@@ -905,7 +905,7 @@ describe("search_messages", () => {
 
     const tool = createSearchMessagesTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", query: "match", limit: 2 }),
+      tool.parameters.parse({ channel_id: "1001", query: "match", limit: 2 }),
       ctx,
     );
     expect(result.content).toContain("2 matches");
@@ -913,12 +913,12 @@ describe("search_messages", () => {
 
   it("reports no matches", async () => {
     const channel = makeChannel({
-      messages: { fetch: vi.fn(async () => new Map([["m1", makeMessage({ content: "xyz" })]])) },
+      messages: { fetch: vi.fn(async () => new Map([["3001", makeMessage({ content: "xyz" })]])) },
     });
     env.mock.channels.fetch.mockResolvedValue(channel);
     const tool = createSearchMessagesTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel_id: "c1", query: "abc" }),
+      tool.parameters.parse({ channel_id: "1001", query: "abc" }),
       ctx,
     );
     expect(result.content).toContain("No matches");
@@ -932,14 +932,14 @@ describe("search_messages", () => {
 describe("get_guild_info", () => {
   it("returns name, member count, channel count, icon", async () => {
     const guild = makeGuild({
-      id: "g1",
+      id: "2001",
       name: "Cool Server",
       memberCount: 1234,
       channels: {
         fetch: vi.fn(async () =>
           new Map([
-            ["c1", { id: "c1", name: "general", type: 0 }],
-            ["c2", { id: "c2", name: "voice", type: 2 }],
+            ["1001", { id: "1001", name: "general", type: 0 }],
+            ["1002", { id: "1002", name: "voice", type: 2 }],
           ]),
         ),
       },
@@ -947,8 +947,8 @@ describe("get_guild_info", () => {
     env.mock.guilds.fetch.mockResolvedValue(guild);
 
     const tool = createGetGuildInfoTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "g1" }), ctx);
-    expect(result.content).toContain("Cool Server (g1)");
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2001" }), ctx);
+    expect(result.content).toContain("Cool Server (2001)");
     expect(result.content).toContain("Members: 1,234");
     expect(result.content).toContain("Channels: 2");
     expect(result.content).toContain("Icon:");
@@ -961,7 +961,7 @@ describe("get_guild_info", () => {
     });
     env.mock.guilds.fetch.mockResolvedValue(guild);
     const tool = createGetGuildInfoTool(env.client);
-    const result = await tool.execute(tool.parameters.parse({ guild_id: "g1" }), ctx);
+    const result = await tool.execute(tool.parameters.parse({ guild_id: "2001" }), ctx);
     expect(result.content).not.toContain("Icon:");
   });
 });
@@ -1014,11 +1014,11 @@ describe("format utilities", () => {
   });
 
   it("messageUrl uses guild id when provided", () => {
-    expect(messageUrl("g1", "c1", "m1")).toBe("https://discord.com/channels/g1/c1/m1");
+    expect(messageUrl("2001", "1001", "3001")).toBe("https://discord.com/channels/2001/1001/3001");
   });
 
   it("messageUrl falls back to '@me' for DMs", () => {
-    expect(messageUrl(null, "c1", "m1")).toBe("https://discord.com/channels/@me/c1/m1");
-    expect(messageUrl(undefined, "c1", "m1")).toBe("https://discord.com/channels/@me/c1/m1");
+    expect(messageUrl(null, "1001", "3001")).toBe("https://discord.com/channels/@me/1001/3001");
+    expect(messageUrl(undefined, "1001", "3001")).toBe("https://discord.com/channels/@me/1001/3001");
   });
 });

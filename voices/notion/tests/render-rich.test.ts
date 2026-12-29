@@ -34,7 +34,7 @@ function asRead(written: readonly Record<string, unknown>[], children: Map<strin
     const json = JSON.stringify(item).replace(WRITTEN_RUN, (_m, content: string, url?: string) => `"plain_text":${content},"href":${url ?? "null"}`);
     // Parsed back from the JSON of a block textToBlocks built, so it is an object keyed by its type.
     const raw = JSON.parse(json) as Record<string, Record<string, unknown>>;
-    const payload = raw[String(raw.type)] ?? {};
+    const payload = raw[typeof raw.type === "string" ? raw.type : ""] ?? {};
     // textToBlocks puts nested blocks, when there are any, in an array under `children`.
     const nested = payload.children as Record<string, unknown>[] | undefined;
     if (nested !== undefined) children.set(id, asRead(nested, children, `${id}.`));

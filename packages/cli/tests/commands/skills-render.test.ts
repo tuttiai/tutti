@@ -24,11 +24,9 @@ import {
 
 chalk.level = 1;
 
-/* eslint-disable no-control-regex */
 function stripAnsi(s: string): string {
   return s.replace(/\x1b\[[0-9;]*m/g, "");
 }
-/* eslint-enable no-control-regex */
 
 function mkCandidate(overrides: Partial<SkillCandidate> = {}): SkillCandidate {
   return {

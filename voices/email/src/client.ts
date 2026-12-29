@@ -64,6 +64,41 @@ export interface EmailSendArgs {
   html?: string;
 }
 
+/**
+ * Defence in depth against header injection: nodemailer folds most values,
+ * but a CR, LF or NUL in an address, subject or Message-ID is never valid,
+ * so refuse it before it reaches the transport.
+ */
+function assertNoHeaderBreaks(args: EmailSendArgs): void {
+  const values = [
+    args.subject,
+    args.inReplyTo,
+    ...[args.to, args.cc, args.bcc, args.references].flatMap((v) =>
+      v === undefined ? [] : Array.isArray(v) ? v : [v],
+    ),
+  ];
+  for (const v of values) {
+    if (v !== undefined && /[\r\n\0]/.test(v)) {
+      throw new Error("Refusing to send: a header value contains a line break or NUL character.");
+    }
+  }
+}
+
+function toListEntry(msg: ImapMessage, unread: boolean): EmailListEntry {
+  const entry: EmailListEntry = { uid: msg.uid, unread };
+  if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
+  const sender = msg.envelope?.from?.[0];
+  if (sender) {
+    const f: EmailListEntry["from"] = {};
+    if (sender.address !== undefined) f.address = sender.address;
+    if (sender.name !== undefined) f.name = sender.name;
+    entry.from = f;
+  }
+  if (msg.envelope?.subject) entry.subject = msg.envelope.subject;
+  if (msg.envelope?.date) entry.date = msg.envelope.date;
+  return entry;
+}
+
 /** Constructor / forKey options for {@link EmailClientWrapper}. */
 export interface EmailClientWrapperOptions {
   imap: ImapConnectOptions;
@@ -208,7 +243,7 @@ export class EmailClientWrapper {
         await this.markSeen(imap, raw.uid);
         return;
       }
-      const msg = parsedToEmailMessage(raw.uid, parsed, redact);
+      const msg = parsedToEmailMessage(raw.uid, parsed, redact, this.selfAddresses());
       if (!msg) {
         await this.markSeen(imap, raw.uid);
         return;
@@ -233,6 +268,11 @@ export class EmailClientWrapper {
     }
   }
 
+  /** Addresses this mailbox sends from; mail from them is our own and must not re-enter. */
+  private selfAddresses(): string[] {
+    return [this.options.imap.user, this.options.from];
+  }
+
   private markSeen(imap: ImapClientLike, uid: number): Promise<unknown> {
     return imap.messageFlagsAdd(uid, ["\\Seen"], { uid: true });
   }
@@ -241,6 +281,7 @@ export class EmailClientWrapper {
 
   /** Send an email. Use `inReplyTo` + `references` to thread replies. */
   async send(args: EmailSendArgs): Promise<SmtpSendInfo> {
+    assertNoHeaderBreaks(args);
     const transport = this.getSmtp();
     const sendArgs: SmtpSendArgs = {
       from: this.options.from,
@@ -267,25 +308,29 @@ export class EmailClientWrapper {
     if (args.unseenOnly) filter.seen = false;
     if (args.since) filter.since = args.since;
     const limit = args.limit ?? 10;
-    const out: EmailListEntry[] = [];
-    let count = 0;
-    for await (const msg of imap.fetch(filter, { envelope: true, uid: true })) {
-      if (count >= limit) break;
-      count++;
-      const entry: EmailListEntry = { uid: msg.uid, unread: filter.seen === false };
-      if (msg.envelope?.messageId) entry.messageId = msg.envelope.messageId;
-      const sender = msg.envelope?.from?.[0];
-      if (sender) {
-        const f: EmailListEntry["from"] = {};
-        if (sender.address !== undefined) f.address = sender.address;
-        if (sender.name !== undefined) f.name = sender.name;
-        entry.from = f;
+    const unread = filter.seen === false;
+    if (imap.search) {
+      // Ask for UIDs only (cheap), keep the newest `limit`, and fetch just those.
+      const found = await imap.search(
+        args.unseenOnly || args.since ? filter : { all: true },
+        { uid: true },
+      );
+      if (!found || found.length === 0) return [];
+      const newest = [...found].sort((a, b) => a - b).slice(-limit);
+      const out: EmailListEntry[] = [];
+      for await (const msg of imap.fetch(newest.join(","), { envelope: true, uid: true }, { uid: true })) {
+        out.push(toListEntry(msg, unread));
       }
-      if (msg.envelope?.subject) entry.subject = msg.envelope.subject;
-      if (msg.envelope?.date) entry.date = msg.envelope.date;
-      out.push(entry);
+      return out.sort((a, b) => b.uid - a.uid);
     }
-    return out;
+    // Fallback for a client without `search`: IMAP yields oldest first, so
+    // keep a sliding window of the newest `limit` entries.
+    const out: EmailListEntry[] = [];
+    for await (const msg of imap.fetch(filter, { envelope: true, uid: true })) {
+      if (out.length >= limit) out.shift();
+      out.push(toListEntry(msg, unread));
+    }
+    return out.reverse();
   }
 
   // ── lifecycle ──────────────────────────────────────────────────────
@@ -378,9 +423,11 @@ export function parsedToEmailMessage(
   uid: number,
   parsed: ParsedMailLike,
   redact: boolean,
+  selfAddresses: readonly string[] = [],
 ): EmailMessage | null {
   const fromAddress = parsed.from?.value?.[0]?.address;
   if (!fromAddress) return null;
+  if (isAutomatedOrSelf(parsed, fromAddress, selfAddresses)) return null;
   const messageId = parsed.messageId ?? "";
   if (!messageId) return null;
   const subject = parsed.subject ?? "";
@@ -404,4 +451,31 @@ export function parsedToEmailMessage(
   if (senderName) out.from.name = senderName;
   if (parsed.date) out.date = parsed.date;
   return out;
+}
+
+/** Local parts that only ever send machine-generated mail. */
+const AUTOMATED_SENDERS = /^(mailer-daemon|postmaster)@/i;
+
+/** Pull the bare address out of `Name <a@b>` or `a@b`. */
+function bareAddress(value: string): string {
+  const match = /<([^>]+)>/.exec(value);
+  return (match?.[1] ?? value).trim().toLowerCase();
+}
+
+/**
+ * Reply-loop guard. True for mail from this mailbox itself, from a
+ * bounce sender, or flagged `Auto-Submitted` (RFC 3834) other than `no`.
+ * Replying to any of these would feed our own output back as input.
+ */
+function isAutomatedOrSelf(
+  parsed: ParsedMailLike,
+  fromAddress: string,
+  selfAddresses: readonly string[],
+): boolean {
+  const from = fromAddress.trim().toLowerCase();
+  if (AUTOMATED_SENDERS.test(from)) return true;
+  if (selfAddresses.some((a) => bareAddress(a) === from)) return true;
+  const auto = parsed.headers?.get("auto-submitted");
+  if (typeof auto === "string" && auto.trim().toLowerCase() !== "no") return true;
+  return false;
 }

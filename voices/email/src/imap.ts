@@ -67,9 +67,20 @@ export interface ImapClientLike {
   connect(): Promise<unknown>;
   mailboxOpen(path: string): Promise<unknown>;
   fetch(
-    range: ImapFetchRange,
+    range: ImapFetchRange | string,
     options: ImapFetchOptions,
+    fetchOptions?: { uid?: boolean },
   ): AsyncIterable<ImapMessage>;
+  /**
+   * Search for matching message UIDs without fetching any message data.
+   * Optional so existing implementers keep compiling; the wrapper falls
+   * back to a full envelope scan when it is absent. Resolves to `false`
+   * when the server returns nothing usable.
+   */
+  search?(
+    query: { all?: boolean; seen?: boolean; since?: Date },
+    options?: { uid?: boolean },
+  ): Promise<number[] | false>;
   messageFlagsAdd(
     range: number | string | ImapFetchRange,
     flags: string[],

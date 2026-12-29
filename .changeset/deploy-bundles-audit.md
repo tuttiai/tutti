@@ -1,0 +1,5 @@
+---
+"@tuttiai/deploy": patch
+---
+
+Audit of the deploy bundle generators. Every renderer now checks its manifest against the same allowlists as `buildDeployManifest` (name, region, env and secret names, health path, scale), so a hand-built manifest cannot carry a quote, newline or shell syntax into a Dockerfile, compose file, `deploy.sh`, `fly.toml`, `modal_app.py` or `daytona.sh`. `region` must be a platform region id. `fly.toml` strings escape every control character TOML forbids raw, Python literals escape control characters and NUL as `\xNN`, and compose quotes a value ending in `:` and escapes the YAML line breaks U+0085, U+2028 and U+2029. Bundle files are written through one helper that refuses a path outside the bundle directory and never writes through a symlink at a file or sub-directory name. The Daytona `.gitignore` now excludes `.env` files. The plaintext-secret check in `env` also recognises OpenAI project keys, PEM private keys, AWS access key ids, Slack and GitHub tokens and Stripe live keys, and `buildEnvExample` rejects names that are not env var names.

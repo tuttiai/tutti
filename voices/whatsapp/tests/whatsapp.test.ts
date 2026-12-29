@@ -370,7 +370,7 @@ describe("WhatsAppClientWrapper webhook routes", () => {
     // @fastify/rate-limit ships its own RFC-7807-ish payload — assert
     // shape rather than exact body so a plugin minor bump doesn't
     // churn the test.
-    const errorBody = third.json() as { statusCode?: number; error?: string };
+    const errorBody = third.json();
     expect(errorBody.statusCode).toBe(429);
     expect(typeof errorBody.error).toBe("string");
   });

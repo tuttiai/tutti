@@ -1,4 +1,4 @@
-import { SecretsManager } from "../secrets.js";
+import { BASE_INHERITED, buildCliEnv } from "./cli-env.js";
 
 /**
  * The only variables the Claude Code CLI inherits from the server's own
@@ -20,11 +20,7 @@ import { SecretsManager } from "../secrets.js";
  * login variables above still reach it, so use a key limited to this purpose.
  */
 export const INHERITED = [
-  "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "TERM",
-  "LANG", "LANGUAGE", "TZ", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LC_NUMERIC",
-  "LC_TIME", "LC_COLLATE", "LC_MONETARY",
-  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+  ...BASE_INHERITED,
   "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
   "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
 ] as const;
@@ -38,9 +34,5 @@ export const INHERITED = [
  * @returns A fresh environment object, never `process.env` itself.
  */
 export function claudeCodeEnv(extra: Readonly<Record<string, string>> = {}): Record<string, string> {
-  const inherited = INHERITED.flatMap<[string, string]>((key) => {
-    const value = SecretsManager.optional(key);
-    return value === undefined ? [] : [[key, value]];
-  });
-  return { ...Object.fromEntries(inherited), ...extra };
+  return buildCliEnv(INHERITED, extra);
 }

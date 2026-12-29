@@ -1,7 +1,7 @@
 /** Event types for the observability EventBus. */
 
-import type { ChatRequest, ChatResponse } from "./llm.js";
-import type { ToolResult } from "./voice.js";
+import type { ChatRequest, ChatResponse, TokenUsage } from "./llm.js";
+import type { ToolEndResult } from "./media.js";
 
 export type TuttiEvent =
   | { type: "agent:start"; agent_name: string; session_id: string }
@@ -9,10 +9,16 @@ export type TuttiEvent =
   | { type: "llm:request"; agent_name: string; request: ChatRequest }
   | { type: "llm:response"; agent_name: string; response: ChatResponse }
   | { type: "tool:start"; agent_name: string; tool_name: string; input: unknown }
-  | { type: "tool:end"; agent_name: string; tool_name: string; result: ToolResult }
+  | { type: "tool:end"; agent_name: string; tool_name: string; result: ToolEndResult }
   | { type: "tool:error"; agent_name: string; tool_name: string; error: Error }
   | { type: "turn:start"; agent_name: string; session_id: string; turn: number }
-  | { type: "turn:end"; agent_name: string; session_id: string; turn: number }
+  /**
+   * A turn finished. `usage` is the run's cumulative token usage up to and
+   * including this turn, in the same shape `AgentResult.usage` ends with, so
+   * a consumer that loses the stream before the run completes still knows
+   * what the run consumed. Absent on emitters that predate the field.
+   */
+  | { type: "turn:end"; agent_name: string; session_id: string; turn: number; usage?: TokenUsage }
   | { type: "delegate:start"; from: string; to: string; task: string }
   | { type: "delegate:end"; from: string; to: string; output: string }
   /**
@@ -42,6 +48,33 @@ export type TuttiEvent =
       depth: number;
       /** One redacted chunk of the specialist's output. Never empty. */
       text: string;
+    }
+  /**
+   * Progress a running tool reported through `ToolContext.report_progress`,
+   * for example the status of an MCP task. Every update of a call arrives
+   * after its `tool:start` and before its `tool:end` or `tool:error`, and none
+   * after the call times out or the run is aborted. `message` is redacted by
+   * `SecretsManager` and capped at 500 characters.
+   */
+  | {
+      type: "tool:progress";
+      agent_name: string;
+      session_id: string;
+      tool_name: string;
+      /** Id of the tool_use block this call answers. */
+      tool_call_id: string;
+      /** Id of the remote task the tool is waiting on, when it has one. */
+      task_id?: string;
+      /** Status of that task as the remote side reports it. */
+      status?: string;
+      /** Where the update comes from, usually the voice name. */
+      source?: string;
+      /** Work done so far, in the unit `total` uses. */
+      progress?: number;
+      /** Total amount of work, when known. */
+      total?: number;
+      /** Redacted status line, at most 500 characters. */
+      message?: string;
     }
   | { type: "parallel:start"; agents: string[] }
   | { type: "parallel:complete"; results: string[] }

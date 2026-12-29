@@ -34,3 +34,17 @@ export function verifyMetaSignature(
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
+
+/**
+ * Compare two secrets in constant time. Both sides are hashed first so the
+ * buffers are always the same length, which keeps the comparison from leaking
+ * the length of the expected value.
+ *
+ * @param given - The value supplied by the caller.
+ * @param expected - The configured secret.
+ */
+export function safeEqual(given: string, expected: string): boolean {
+  const a = createHmac("sha256", "tutti-whatsapp-compare").update(given).digest();
+  const b = createHmac("sha256", "tutti-whatsapp-compare").update(expected).digest();
+  return timingSafeEqual(a, b);
+}

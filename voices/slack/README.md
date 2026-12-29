@@ -23,6 +23,7 @@ npm install @tuttiai/slack
    - `users:read` — list workspace members
    - `team:read` — read workspace metadata
    - `im:write` — open DM channels (needed by `send_dm`)
+   - `files:read` — read message attachments (needed by `get_file`)
 3. Click **Install to Workspace** and approve the permission prompt.
 4. Copy the **Bot User OAuth Token** (starts with `xoxb-`) into `SLACK_BOT_TOKEN` in your `.env`.
 5. Invite the bot to each channel you want it to read or post in: `/invite @your-bot` from inside the channel.
@@ -45,11 +46,34 @@ That's the only env var. You can also pass `{ token }` directly to the construct
 | `add_reaction` | yes | React with an emoji name (with or without surrounding `:`). |
 | `send_dm` | yes | Open a DM with a user and send a message in one step. |
 | `list_messages` | no | Recent messages in a channel, newest first, with `limit` / `oldest` / `latest`. |
-| `get_message` | no | Full detail on a single message by `channel + ts`. |
+| `get_message` | no | Full detail on a single top-level message by `channel + ts`. Slack's history does not hold thread replies: read those with `get_thread`. |
+| `get_thread` | no | A whole thread by `channel` + the parent's `ts`: the parent and its replies, oldest first, bot posts badged `[bot]`. A long thread keeps the parent and the newest replies and says how many it left out. Uses `channels:history`. |
 | `list_channels` | no | Public (and optionally private) channels with id, name, topic. |
 | `list_members` | no | Workspace members with handle, real name, bot/deleted flags. |
 | `search_messages` | no | Local substring search over the last 200 messages in a channel. |
 | `get_workspace_info` | no | Workspace name, domain, icon URL. |
+| `get_file` | no | Download an attachment by file id: images and PDFs are shown to the model, text and `.docx` come back as text, other types as metadata. Needs `files:read`. |
+
+## Files
+
+`list_messages`, `get_message`, `get_thread` and `search_messages` list each message's attachments (file id, name, type, size). Pass an id to `get_file`:
+
+- **Images** (PNG, JPEG, GIF, WebP) and **PDFs** are returned as media the model reads natively. No text extraction and no extra dependency.
+- **Text-like files** (plain text, CSV, JSON, Markdown, Slack snippets and posts, HTML as text) come back as text, cut at 40,000 characters.
+- **`.docx`** comes back as plain text, read with a small built-in zip reader (entry-count and output-size limits against zip bombs).
+- **Anything else** (HEIC, SVG, video, archives) returns its metadata and a note that it cannot be shown.
+
+Downloads use the bot token and are capped (`max_file_bytes`, default 10 MiB, at most 25 MiB), both by the size Slack reports and while streaming. Redirects are followed only to Slack hosts, so the token is never sent anywhere else.
+
+Set `files_dir` and `get_file` also saves each download as `<files_dir>/slack/<file id>-<name>` and returns the path, so another voice (the Linear voice's `upload_file`) can attach it without the bytes passing through the model. `files_dir` adds the `filesystem` permission.
+
+```ts
+new SlackVoice({ files_dir: "/data/files", max_file_bytes: 10 * 1024 * 1024 });
+```
+
+### Scopes for a support-triage bot
+
+`channels:history`, `groups:history` (private channels), `files:read`, `chat:write`, `reactions:write`, `users:read`. Invite the bot to the channel (`/invite @your-bot`); Slack serves a file only to a bot that can see the channel it was shared in.
 
 ## Example score
 

@@ -40,6 +40,45 @@ function describeFailure(error: unknown, input: Input, step: Step): string {
   return ghErrorMessage(error, where);
 }
 
+/** Most pages read for one list, so a runaway matrix of checks cannot loop for long. */
+const MAX_PAGES = 10;
+
+interface Ref {
+  owner: string;
+  repo: string;
+  ref: string;
+}
+
+// One page of 100 used to be the whole answer, so a failing check on page two read as green.
+async function allCheckRuns(octokit: Octokit, ref: Ref): Promise<{ runs: CheckRunSummary[]; total: number }> {
+  const runs: CheckRunSummary[] = [];
+  let total = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const { data } = await octokit.checks.listForRef({ ...ref, per_page: PER_PAGE, page });
+    total = data.total_count;
+    runs.push(...data.check_runs);
+    if (data.check_runs.length < PER_PAGE || runs.length >= total) break;
+  }
+  return { runs, total };
+}
+
+async function allStatuses(
+  octokit: Octokit,
+  ref: Ref,
+): Promise<{ statuses: CommitStatusSummary[]; total: number; state: string }> {
+  const statuses: CommitStatusSummary[] = [];
+  let total = 0;
+  let state = "pending";
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const { data } = await octokit.repos.getCombinedStatusForRef({ ...ref, per_page: PER_PAGE, page });
+    total = data.total_count ?? data.statuses.length;
+    state = data.state;
+    statuses.push(...data.statuses);
+    if (data.statuses.length < PER_PAGE || statuses.length >= total) break;
+  }
+  return { statuses, total, state };
+}
+
 function renderChecks(sha: string, runs: CheckRunSummary[], total: number): string[] {
   const shown = total > runs.length ? ` (showing ${runs.length} of ${total})` : "";
   if (runs.length === 0) return [`Check runs on ${sha}: none`];
@@ -77,18 +116,18 @@ export function createListPullRequestChecksTool(octokit: Octokit): Tool<Input> {
         const { data: pr } = await octokit.pulls.get({ owner, repo, pull_number: input.pr_number });
         const sha = pr.head.sha;
         step = "checks";
-        const [{ data: checks }, { data: combined }] = await Promise.all([
-          octokit.checks.listForRef({ owner, repo, ref: sha, per_page: PER_PAGE }),
-          octokit.repos.getCombinedStatusForRef({ owner, repo, ref: sha, per_page: PER_PAGE }),
+        const [checks, combined] = await Promise.all([
+          allCheckRuns(octokit, { owner, repo, ref: sha }),
+          allStatuses(octokit, { owner, repo, ref: sha }),
         ]);
-        const runs: CheckRunSummary[] = checks.check_runs;
-        const statuses: CommitStatusSummary[] = combined.statuses;
+        const runs = checks.runs;
+        const statuses = combined.statuses;
         const buckets = [...runs.map(checkRunBucket), ...statuses.map((s) => commitStatusBucket(s.state))];
         const lines = [
           `PR #${pr.number} in ${owner}/${repo}: ${pr.head.ref} @ ${sha}`,
-          overallLine(buckets),
+          overallLine(buckets, runs.length < checks.total || statuses.length < combined.total),
           "",
-          ...renderChecks(sha, runs, checks.total_count),
+          ...renderChecks(sha, runs, checks.total),
           "",
           ...renderStatuses(combined.state, statuses),
         ];

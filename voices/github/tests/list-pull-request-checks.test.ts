@@ -68,7 +68,7 @@ describe("list_pull_request_checks", () => {
 
     expect(result.is_error).toBeUndefined();
     expect(octokit.pulls.get).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 7 });
-    expect(octokit.checks.listForRef).toHaveBeenCalledWith({ owner: "o", repo: "r", ref: "deadbeef", per_page: 100 });
+    expect(octokit.checks.listForRef).toHaveBeenCalledWith({ owner: "o", repo: "r", ref: "deadbeef", per_page: 100, page: 1 });
     expect(result.content).toContain("PR #7 in o/r: feat/x @ deadbeef");
     expect(result.content).toContain("Overall: 1 passed, 1 failed, 1 pending, 1 skipped (verdict: failing)");
     expect(result.content).toContain("[failed] test: failure  (check_run_id 12, app github-actions)");

@@ -33,12 +33,14 @@ describe("PostgresSessionStore", () => {
       expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO tutti_sessions"), expect.any(Array));
     });
 
-    it("returns a session's messages after an update", () => {
+    it("returns a session's messages after an update", async () => {
       const store = new PostgresSessionStore("postgres://test");
       const session = store.create("agent");
       const messages = [{ role: "user" as const, content: "hello" }];
 
       store.update(session.id, messages);
+      // The UPDATE waits for the INSERT before it, so it is issued a tick later.
+      await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(2));
 
       expect(store.get(session.id)?.messages).toEqual(messages);
       expect(query).toHaveBeenLastCalledWith(expect.stringContaining("UPDATE tutti_sessions"), [

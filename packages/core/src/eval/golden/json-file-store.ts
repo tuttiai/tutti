@@ -12,6 +12,13 @@ import type { GoldenCase, GoldenRun } from "./types.js";
  */
 export const DEFAULT_GOLDEN_BASE_PATH = ".tutti/golden";
 
+/**
+ * The case ids {@link JsonFileGoldenStore} accepts. An id becomes a file name
+ * under `runs/`, so anything that could name another path (a separator, a
+ * NUL, an absolute path) is refused. Generated ids are UUIDs, which match.
+ */
+export const GOLDEN_ID_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+
 const CASES_FILE = "cases.json";
 const RUNS_DIR = "runs";
 
@@ -28,20 +35,31 @@ const RUNS_DIR = "runs";
  * then renamed over the target so readers never see a half-written file.
  * Dates are serialised as ISO strings and revived on read.
  *
+ * Saves and deletes in one process run one at a time, because each reads a
+ * file, changes it and writes it back, and two overlapping would drop one
+ * another's change.
+ *
  * Suitable for committing the golden dataset into a repo so CI can detect
  * regressions. Not concurrent-safe across processes — callers that want
  * that should use a database-backed store.
  */
 export class JsonFileGoldenStore implements GoldenStore {
   private readonly basePath: string;
+  /** Tail of the queue of writes; each waits for the one before. */
+  private writes: Promise<unknown> = Promise.resolve();
 
   constructor(basePath: string = DEFAULT_GOLDEN_BASE_PATH) {
     this.basePath = resolve(basePath);
   }
 
-  async saveCase(golden_case: GoldenCase): Promise<GoldenCase> {
+  saveCase(golden_case: GoldenCase): Promise<GoldenCase> {
+    return this.exclusive(() => this.doSaveCase(golden_case));
+  }
+
+  private async doSaveCase(golden_case: GoldenCase): Promise<GoldenCase> {
     const cases = await this.readCases();
     const id = golden_case.id !== "" ? golden_case.id : randomUUID();
+    this.runsPath(id); // validates the id before anything is written
     const existing = cases.find((c) => c.id === id);
     const stored: GoldenCase = {
       ...golden_case,
@@ -66,7 +84,11 @@ export class JsonFileGoldenStore implements GoldenStore {
     return [...cases].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
   }
 
-  async deleteCase(id: string): Promise<void> {
+  deleteCase(id: string): Promise<void> {
+    return this.exclusive(() => this.doDeleteCase(id));
+  }
+
+  private async doDeleteCase(id: string): Promise<void> {
     const cases = await this.readCases();
     const next = cases.filter((c) => c.id !== id);
     if (next.length !== cases.length) {
@@ -75,7 +97,11 @@ export class JsonFileGoldenStore implements GoldenStore {
     await rm(this.runsPath(id), { force: true });
   }
 
-  async saveRun(run: GoldenRun): Promise<GoldenRun> {
+  saveRun(run: GoldenRun): Promise<GoldenRun> {
+    return this.exclusive(() => this.doSaveRun(run));
+  }
+
+  private async doSaveRun(run: GoldenRun): Promise<GoldenRun> {
     const runs = await this.readRuns(run.case_id);
     const id = run.id !== "" ? run.id : randomUUID();
     const stored: GoldenRun = { ...run, id };
@@ -109,12 +135,29 @@ export class JsonFileGoldenStore implements GoldenStore {
 
   // ---- private: file I/O ---------------------------------------------------
 
+  /** Run a read-modify-write after every earlier one has settled, whether it succeeded or not. */
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(task, task);
+    this.writes = result.catch(() => undefined);
+    return result;
+  }
+
   private casesPath(): string {
     return join(this.basePath, CASES_FILE);
   }
 
   private runsPath(case_id: string): string {
-    return join(this.basePath, RUNS_DIR, `${case_id}.json`);
+    if (!GOLDEN_ID_PATTERN.test(case_id)) {
+      throw new Error(
+        `Invalid golden case id "${case_id.slice(0, 140).replace(/\0/g, "\\0")}".\n` +
+          "An id starts with a letter, digit or _, then holds only letters, digits, ., _ and -, at most 128 in all.",
+      );
+    }
+    const runsDir = join(this.basePath, RUNS_DIR);
+    const path = resolve(runsDir, `${case_id}.json`);
+    // Belt and braces: the pattern already excludes separators.
+    if (dirname(path) !== runsDir) throw new Error(`Golden case id escapes the store: ${case_id}`);
+    return path;
   }
 
   private async readCases(): Promise<GoldenCase[]> {

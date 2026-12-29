@@ -18,6 +18,7 @@ import {
   renderTraceShow,
   renderTracesList,
 } from "./traces-render.js";
+import { serverRequestSignal } from "../request-timeout.js";
 
 const DEFAULT_SERVER_URL = "http://127.0.0.1:3847";
 
@@ -53,7 +54,7 @@ export async function tracesListCommand(opts: TracesOptions): Promise<void> {
   const url = baseUrl.replace(/\/$/, "") + "/traces";
   let res: Response;
   try {
-    res = await fetch(url, { headers: resolveAuthHeader(opts) });
+    res = await fetch(url, { headers: resolveAuthHeader(opts), signal: serverRequestSignal() });
   } catch (err) {
     explainConnectionError(err, baseUrl);
   }
@@ -81,7 +82,7 @@ export async function tracesShowCommand(
   const url = baseUrl.replace(/\/$/, "") + "/traces/" + encodeURIComponent(traceId);
   let res: Response;
   try {
-    res = await fetch(url, { headers: resolveAuthHeader(opts) });
+    res = await fetch(url, { headers: resolveAuthHeader(opts), signal: serverRequestSignal() });
   } catch (err) {
     explainConnectionError(err, baseUrl);
   }
@@ -121,7 +122,7 @@ export async function tracesRouterCommand(
   const url = baseUrl.replace(/\/$/, "") + "/traces/" + encodeURIComponent(traceId);
   let res: Response;
   try {
-    res = await fetch(url, { headers: resolveAuthHeader(opts) });
+    res = await fetch(url, { headers: resolveAuthHeader(opts), signal: serverRequestSignal() });
   } catch (err) {
     explainConnectionError(err, baseUrl);
   }

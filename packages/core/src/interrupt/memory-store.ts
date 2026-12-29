@@ -17,6 +17,7 @@ import type {
  */
 export class MemoryInterruptStore implements InterruptStore {
   private readonly byId = new Map<string, InterruptRequest>();
+  private readonly claimed = new Set<string>();
 
   create(input: InterruptCreateInput): Promise<InterruptRequest> {
     const request: InterruptRequest = {
@@ -64,6 +65,22 @@ export class MemoryInterruptStore implements InterruptStore {
     };
     this.byId.set(interrupt_id, resolved);
     return Promise.resolve(resolved);
+  }
+
+  /**
+   * Claim the right to act on a resolved request, once. Synchronous inside,
+   * so two concurrent claims cannot both win.
+   *
+   * @param interrupt_id - The request's id.
+   * @returns `true` for the first claim of a resolved request, `false` for a later one, an unknown id, or a request still pending.
+   */
+  claimResume(interrupt_id: string): Promise<boolean> {
+    const existing = this.byId.get(interrupt_id);
+    if (!existing || existing.status === "pending" || this.claimed.has(interrupt_id)) {
+      return Promise.resolve(false);
+    }
+    this.claimed.add(interrupt_id);
+    return Promise.resolve(true);
   }
 
   listPending(session_id?: string): Promise<InterruptRequest[]> {

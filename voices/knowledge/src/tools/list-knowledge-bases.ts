@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 
+import { clip } from "../cap.js";
 import type { KnowledgeClient } from "../client.js";
 
 const parameters = z.object({}).strict();
@@ -22,7 +23,8 @@ export function createListKnowledgeBasesTool(client: KnowledgeClient): Tool<z.in
       if (answer.data.bases.length === 0) {
         return { content: "No knowledge base is shared with you. Ask the person who deployed you to share one with this workspace." };
       }
-      return { content: JSON.stringify(answer.data.bases) };
+      const bases = answer.data.bases.slice(0, 100).map((base) => ({ ...base, name: clip(base.name, 300), description: base.description === null ? null : clip(base.description, 1_000) }));
+      return { content: JSON.stringify(bases) };
     },
   };
 }

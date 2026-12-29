@@ -44,7 +44,8 @@ function resolveSafe(root: string, requestPath: string): string | undefined {
   const trimmed = requestPath.replace(/^\/+/, "");
 
   const segments = trimmed.split(/[\\/]/);
-  if (segments.includes("..") || trimmed.includes("\0")) {
+  // Dot-prefixed segments (`.env`, `.git`) are never part of a built bundle.
+  if (segments.some((s) => s.startsWith(".")) || trimmed.includes("\0")) {
     return undefined;
   }
 

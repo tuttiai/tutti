@@ -22,7 +22,7 @@ function printed(): string {
 /** A hand-rolled schema, so this suite does not depend on zod. */
 function schemaOf(issues: ResponseIssue[]): ResponseSchema<{ ok: true }> {
   return {
-    safeParse: (data: unknown) =>
+    safeParse: () =>
       issues.length === 0 ? { success: true, data: { ok: true } } : { success: false, error: { issues } },
   };
 }

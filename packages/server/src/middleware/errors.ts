@@ -53,16 +53,16 @@ function buildErrorBody(
     error: err instanceof TuttiError ? err.code : "INTERNAL_ERROR",
     message: status >= 500 && isProduction()
       ? "Internal server error"
-      : err.message,
+      : SecretsManager.redact(err.message),
     request_id: requestId,
   };
 
   if (!isProduction() && err.stack) {
-    body.stack = err.stack;
+    body.stack = SecretsManager.redact(err.stack);
   }
 
   if (err instanceof TuttiError && Object.keys(err.context).length > 0) {
-    body.context = err.context;
+    body.context = SecretsManager.redactObject(err.context);
   }
 
   return body;
@@ -74,6 +74,7 @@ function buildErrorBody(
  * - Maps recognised {@link TuttiError} subtypes to HTTP status codes.
  * - Logs all 5xx errors at `error` level with the request ID.
  * - Never exposes stack traces when `NODE_ENV=production`.
+ * - Redacts API keys and tokens from the message, stack and context.
  */
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler(

@@ -94,3 +94,17 @@ describe("PermissionGuard", () => {
     });
   });
 });
+
+describe("PermissionGuard unknown permissions", () => {
+  it("refuses a voice requiring a permission nobody can grant by accident", () => {
+    const voice = makeVoice(["root" as unknown as Permission]);
+    expect(() => PermissionGuard.check(voice, ["network", "filesystem", "shell", "browser"])).toThrow(
+      /requires permissions not granted: root/,
+    );
+  });
+
+  it("refuses a voice whose required_permissions is not an array", () => {
+    const voice = { ...makeVoice([]), required_permissions: undefined } as unknown as Voice;
+    expect(() => PermissionGuard.check(voice, ["shell"])).toThrow();
+  });
+});

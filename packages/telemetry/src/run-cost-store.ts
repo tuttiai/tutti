@@ -1,3 +1,5 @@
+import { RunCostDayTotals } from "./run-cost-day-totals.js";
+
 /**
  * Persistent record of one completed agent run's cost. Written by
  * `AgentRunner` at the end of every run; read at the start of the next
@@ -68,6 +70,13 @@ export interface RunCostStore {
   list(query?: RunCostQuery): Promise<RunCostRecord[]>;
 }
 
+/** Default cap on records held by {@link InMemoryRunCostStore}. */
+export const DEFAULT_MAX_RUN_COST_RECORDS = 100_000;
+
+function isUsableAmount(n: number): boolean {
+  return Number.isFinite(n) && n >= 0;
+}
+
 /**
  * Zero-config in-memory backend. Suitable for development, tests, and
  * single-process deployments where losing history on restart is
@@ -76,19 +85,65 @@ export interface RunCostStore {
  */
 export class InMemoryRunCostStore implements RunCostStore {
   private readonly records: RunCostRecord[] = [];
+  private readonly dayTotals = new RunCostDayTotals();
+  private readonly maxRecords: number;
 
+  /**
+   * @param options.max_records - Most records kept. When exceeded, the oldest
+   *   recorded runs are dropped from {@link list}, so a long-lived process
+   *   cannot grow without bound. Their cost stays in the per-day totals that
+   *   {@link sumSince} reads, so daily and monthly totals do not drop. Defaults
+   *   to {@link DEFAULT_MAX_RUN_COST_RECORDS}.
+   * @throws {Error} When `max_records` is not a positive integer.
+   */
+  constructor(options: { max_records?: number } = {}) {
+    const requested = options.max_records ?? DEFAULT_MAX_RUN_COST_RECORDS;
+    if (!Number.isInteger(requested) || requested < 1) {
+      throw new Error(
+        `InMemoryRunCostStore: max_records must be a positive integer, got ${String(requested)}`,
+      );
+    }
+    this.maxRecords = requested;
+  }
+
+  /**
+   * Store one run's cost.
+   *
+   * @returns A promise that rejects when `cost_usd` or `total_tokens` is not
+   *   a finite, non-negative number: one NaN would otherwise turn every later
+   *   daily and monthly total into NaN, and the budget check with it.
+   */
   record(r: RunCostRecord): Promise<void> {
+    if (!isUsableAmount(r.cost_usd) || !isUsableAmount(r.total_tokens)) {
+      return Promise.reject(
+        new Error(
+          `InMemoryRunCostStore: cost_usd and total_tokens must be finite and not negative, got ${String(r.cost_usd)} and ${String(r.total_tokens)} for run ${r.run_id}`,
+        ),
+      );
+    }
     // Defensive copy — caller mutating `started_at` after the call
     // shouldn't shift our bucketing.
     this.records.push({ ...r, started_at: new Date(r.started_at) });
+    this.dayTotals.add(r.started_at.getTime(), r.cost_usd);
+    if (this.records.length > this.maxRecords) {
+      this.records.splice(0, this.records.length - this.maxRecords);
+    }
     return Promise.resolve();
   }
 
+  /**
+   * Sum `cost_usd` from `since`. Whole UTC days come from running per-day
+   * totals, so runs evicted by `max_records` still count. A `since` that is not
+   * a UTC midnight also adds the retained records on its own day, so for that
+   * partial day only, evicted runs are missed.
+   */
   sumSince(since: Date): Promise<number> {
     const cutoff = since.getTime();
-    let total = 0;
+    if (Number.isNaN(cutoff)) return Promise.resolve(0);
+    let total = this.dayTotals.wholeDaysFrom(cutoff);
     for (const r of this.records) {
-      if (r.started_at.getTime() >= cutoff) total += r.cost_usd;
+      const t = r.started_at.getTime();
+      if (t >= cutoff && this.dayTotals.partialDay(cutoff, t)) total += r.cost_usd;
     }
     return Promise.resolve(total);
   }
@@ -123,6 +178,7 @@ export class InMemoryRunCostStore implements RunCostStore {
    */
   reset(): void {
     this.records.length = 0;
+    this.dayTotals.clear();
   }
 }
 

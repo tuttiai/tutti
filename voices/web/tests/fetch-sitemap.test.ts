@@ -15,11 +15,7 @@ function parse(input: Record<string, unknown>) {
 }
 
 function stubFetch(body: string, status = 200): void {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    text: async () => body,
-  }));
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(body, { status })));
 }
 
 const SITEMAP_XML = `<?xml version="1.0" encoding="UTF-8"?>

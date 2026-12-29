@@ -7,6 +7,7 @@ import type { ChatMessage, Session, SessionStore } from "@tuttiai/types";
 
 import { TEMP_SUFFIX, writeFileAtomic } from "./atomic-file.js";
 import { logger } from "./logger.js";
+import { SecretsManager } from "./secrets.js";
 import { SessionLru, type SessionStoreBounds } from "./session-lru.js";
 
 /**
@@ -182,5 +183,6 @@ function revive(stored: z.infer<typeof StoredSessionSchema>): Session {
 }
 
 function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  // A filesystem error can carry a path or message that echoes a secret.
+  return SecretsManager.redact(error instanceof Error ? error.message : String(error));
 }

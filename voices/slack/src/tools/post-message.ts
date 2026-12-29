@@ -2,13 +2,11 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { channelSchema, tsSchema } from "../utils/schemas.js";
 import { slackErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  channel: z
-    .string()
-    .min(1)
-    .describe(
+  channel: channelSchema.describe(
       "Channel ID (e.g. 'C0123ABCD') or channel name with leading '#'. IDs are more reliable.",
     ),
   text: z
@@ -16,8 +14,7 @@ const parameters = z.object({
     .min(1)
     .max(40000)
     .describe("Message body. Slack mrkdwn is supported. Max 40000 chars; keep under 4000."),
-  thread_ts: z
-    .string()
+  thread_ts: tsSchema
     .optional()
     .describe("If set, post as a reply in the thread rooted at this ts."),
 });

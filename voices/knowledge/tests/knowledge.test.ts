@@ -3,6 +3,12 @@ import type { Tool } from "@tuttiai/types";
 
 import { KnowledgeVoice, type KnowledgeFetch } from "../src/index.js";
 
+/** The first call's request body as text, or an empty string when it was not a string. */
+function bodyOf(fetchImpl: { mock: { calls: Array<Parameters<KnowledgeFetch>> } }): string {
+  const body: unknown = fetchImpl.mock.calls[0]?.[1]?.body;
+  return typeof body === "string" ? body : "";
+}
+
 const URL_ = "http://control-plane:4849/agent/v1/deployments/d1/agents/lead/knowledge/";
 const TOKEN = "agent-token-secret";
 
@@ -30,9 +36,9 @@ function tool(voice: KnowledgeVoice, name: string): Tool {
 const CONTEXT = { session_id: "s", agent_name: "a" };
 
 describe("KnowledgeVoice", () => {
-  it("offers two read-only tools and needs only the network", () => {
+  it("offers three read-only tools and needs only the network", () => {
     const voice = voiceWith(vi.fn<KnowledgeFetch>());
-    expect(voice.tools.map((t) => t.name)).toEqual(["list_knowledge_bases", "search_knowledge_bases"]);
+    expect(voice.tools.map((t) => t.name)).toEqual(["list_knowledge_bases", "search_knowledge_bases", "search_knowledge_graph"]);
     expect(voice.tools.some((t) => t.destructive === true)).toBe(false);
     expect(voice.required_permissions).toEqual(["network"]);
   });
@@ -72,17 +78,17 @@ describe("KnowledgeVoice", () => {
     it("posts the query with the default top_k and returns what was found", async () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(200, FOUND));
       const result = await tool(voiceWith(fetchImpl), "search_knowledge_bases").execute({ query: "refunds" }, CONTEXT);
-      expect(JSON.parse(result.content)).toEqual(FOUND);
+      expect(JSON.parse(result.content)).toMatchObject(FOUND);
       const init = fetchImpl.mock.calls[0]?.[1];
       expect(init?.method).toBe("POST");
-      expect(JSON.parse(String(init?.body))).toEqual({ query: "refunds", top_k: 5 });
+      expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual({ query: "refunds", top_k: 5 });
     });
 
     it("passes the bases and top_k the model chose, and the configured default otherwise", async () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(200, FOUND));
       const voice = voiceWith(fetchImpl, { default_top_k: 8 });
       await tool(voice, "search_knowledge_bases").execute({ query: "q", bases: ["handbook"] }, CONTEXT);
-      expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({ query: "q", top_k: 8, bases: ["handbook"] });
+      expect(JSON.parse(bodyOf(fetchImpl))).toEqual({ query: "q", top_k: 8, bases: ["handbook"] });
     });
 
     it("says nothing matched rather than returning an empty list", async () => {
@@ -97,7 +103,7 @@ describe("KnowledgeVoice", () => {
       const fetchImpl = vi.fn<KnowledgeFetch>().mockResolvedValue(json(403, { error: "forbidden", message: `bad ${TOKEN}` }));
       const result = await tool(voiceWith(fetchImpl), "search_knowledge_bases").execute({ query: "q" }, CONTEXT);
       expect(result.is_error).toBe(true);
-      expect(result.content).toBe("bad [redacted]");
+      expect(result.content).toContain("bad [redacted]");
     });
 
     it("tells the agent to be redeployed on a bare 401", async () => {
@@ -138,7 +144,7 @@ describe("KnowledgeVoice", () => {
       const notFound = vi.fn<KnowledgeFetch>().mockResolvedValue(new Response("", { status: 404 }));
       expect((await tool(voiceWith(notFound), "list_knowledge_bases").execute({}, CONTEXT)).content).toMatch(/does not know this agent/);
       const broken = vi.fn<KnowledgeFetch>().mockResolvedValue(new Response("", { status: 500 }));
-      expect((await tool(voiceWith(broken), "list_knowledge_bases").execute({}, CONTEXT)).content).toMatch(/answered 500/);
+      expect((await tool(voiceWith(broken), "list_knowledge_bases").execute({}, CONTEXT)).content).toMatch(/failed on its side \(500\)/);
     });
   });
 });

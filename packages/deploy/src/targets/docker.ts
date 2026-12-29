@@ -1,9 +1,9 @@
-import { mkdir, writeFile, chmod } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import { createLogger } from "@tuttiai/core";
 
-import type { DeployManifest } from "../types.js";
+import { dockerEnvInstruction } from "../dockerfile-env.js";
+import { HEALTH_PATH_PATTERN, type DeployManifest } from "../types.js";
+import { assertSafeManifest } from "../validate.js";
+import { writeBundleFile } from "../write.js";
 
 /**
  * Default container port the bundled `@tuttiai/server` binds to. Exposed and
@@ -35,6 +35,41 @@ function memoryToMaxOldSpaceMb(memory: string | undefined): number | undefined {
 }
 
 /**
+ * Return the manifest's health check path, refusing one that is not a plain
+ * URL path. Schema validation already enforces this; the check covers callers
+ * that build a manifest by hand.
+ */
+function safeHealthPath(manifest: DeployManifest): string {
+  const path = manifest.healthCheck.path;
+  if (!HEALTH_PATH_PATTERN.test(path)) {
+    throw new Error(
+      `healthCheck.path "${path}" is not a plain URL path. Spaces, quotes, backslash, backtick and $ are not allowed.`,
+    );
+  }
+  return path;
+}
+
+/**
+ * Render one compose `environment:` entry. A value with a character outside a
+ * conservative set is emitted as a double-quoted YAML scalar (JSON is valid
+ * YAML) so a newline cannot start a new key, and `$` is doubled so compose
+ * does not interpolate it.
+ */
+function composeEntry(key: string, value: string): string {
+  // A plain scalar ending in ":" reads as a mapping key, so it is quoted too.
+  if (/^[A-Za-z0-9_./:@%+,=-]*$/.test(value) && !value.endsWith(":")) {
+    return `      - ${key}=${value}`;
+  }
+  const escaped = value.replace(/\$/g, "$$$$");
+  // YAML treats NEL, LS and PS as line breaks inside a quoted scalar; JSON does not escape them.
+  const quoted = JSON.stringify(`${key}=${escaped}`).replace(
+    /[\u0085\u2028\u2029]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return `      - ${quoted}`;
+}
+
+/**
  * Build the Dockerfile that ships the `@tuttiai/server` runtime. Customised
  * per manifest: `EXPOSE`/health URL pin to the manifest port and path, the
  * health-check interval comes from `manifest.healthCheck.intervalSeconds`,
@@ -42,15 +77,16 @@ function memoryToMaxOldSpaceMb(memory: string | undefined): number | undefined {
  * (when set) caps Node's heap via `NODE_OPTIONS=--max-old-space-size=...`.
  */
 export function buildDockerfile(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const port = DEFAULT_PORT;
   const interval = manifest.healthCheck.intervalSeconds;
-  const path = manifest.healthCheck.path;
+  const path = safeHealthPath(manifest);
   const heapMb = memoryToMaxOldSpaceMb(manifest.scale.memory);
 
   const envLines: string[] = [];
   for (const [key, value] of Object.entries(manifest.env)) {
-    // Quote values to keep whitespace, hashes, and shell metacharacters intact.
-    envLines.push(`ENV ${key}=${JSON.stringify(value)}`);
+    // Quoted and escaped so Docker reads the value back unchanged.
+    envLines.push(dockerEnvInstruction(key, value));
   }
   if (heapMb !== undefined) {
     envLines.push(`ENV NODE_OPTIONS=--max-old-space-size=${String(heapMb)}`);
@@ -67,7 +103,7 @@ export function buildDockerfile(manifest: DeployManifest): string {
     `EXPOSE ${String(port)}`,
     envBlock.trimEnd(),
     `HEALTHCHECK --interval=${String(interval)}s --timeout=${String(HEALTHCHECK_TIMEOUT_SECONDS)}s --retries=${String(HEALTHCHECK_RETRIES)} \\`,
-    `  CMD wget -qO- http://localhost:${String(port)}${path} || exit 1`,
+    `  CMD wget -qO- 'http://localhost:${String(port)}${path}' || exit 1`,
     'CMD ["node", "dist/server.js"]',
     "",
   ]
@@ -98,7 +134,7 @@ export function buildDockerignore(): string {
 function buildComposeEnv(manifest: DeployManifest): string[] {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(manifest.env)) {
-    lines.push(`      - ${key}=${value}`);
+    lines.push(composeEntry(key, value));
   }
   for (const secret of manifest.secrets) {
     lines.push(`      - ${secret}=\${${secret}}`);
@@ -115,7 +151,9 @@ function buildComposeEnv(manifest: DeployManifest): string[] {
  * not wipe it; redis runs ephemeral.
  */
 export function buildDockerCompose(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const port = DEFAULT_PORT;
+  const healthPath = safeHealthPath(manifest);
   const envLines = buildComposeEnv(manifest);
   const dependsOn: string[] = [];
   if (manifest.services.postgres) dependsOn.push("postgres");
@@ -134,7 +172,7 @@ export function buildDockerCompose(manifest: DeployManifest): string {
   }
   lines.push("    healthcheck:");
   lines.push(
-    `      test: ["CMD", "wget", "-qO-", "http://localhost:${String(port)}${manifest.healthCheck.path}"]`,
+    `      test: ["CMD", "wget", "-qO-", ${JSON.stringify(`http://localhost:${String(port)}${healthPath}`.replace(/\$/g, "$$$$"))}]`,
   );
   lines.push(`      interval: ${String(manifest.healthCheck.intervalSeconds)}s`);
   lines.push(`      timeout: ${String(HEALTHCHECK_TIMEOUT_SECONDS)}s`);
@@ -180,6 +218,7 @@ export function buildDockerCompose(manifest: DeployManifest): string {
  * built image — catches a broken bundle before the push goes out.
  */
 export function buildDeployScript(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const name = manifest.name;
   return [
     "#!/usr/bin/env bash",
@@ -223,8 +262,6 @@ export async function generateDockerBundle(
   manifest: DeployManifest,
   outDir: string,
 ): Promise<void> {
-  await mkdir(outDir, { recursive: true });
-
   const files: Array<{ name: string; content: string; executable?: boolean }> = [
     { name: "Dockerfile", content: buildDockerfile(manifest) },
     { name: ".dockerignore", content: buildDockerignore() },
@@ -233,11 +270,7 @@ export async function generateDockerBundle(
   ];
 
   for (const file of files) {
-    const path = resolve(outDir, file.name);
-    await writeFile(path, file.content, "utf-8");
-    if (file.executable === true) {
-      await chmod(path, 0o755);
-    }
+    await writeBundleFile(outDir, file.name, file.content, file.executable === true ? 0o755 : undefined);
   }
 
   const summary = [

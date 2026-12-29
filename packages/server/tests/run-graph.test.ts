@@ -85,12 +85,7 @@ describe("POST /run with graph_runner", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
-      output: string;
-      session_id: string;
-      turns: number;
-      duration_ms: number;
-    };
+    const body = res.json();
     expect(body.output).toBe("c-out");
     expect(typeof body.session_id).toBe("string");
     expect(body.session_id.length).toBeGreaterThan(0);
@@ -131,7 +126,7 @@ describe("POST /run with graph_runner", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { session_id: string };
+    const body = res.json();
     expect(body.session_id).toBe("client-supplied-1");
     expect(seenIds.every((s) => s === "client-supplied-1")).toBe(true);
   });

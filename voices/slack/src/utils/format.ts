@@ -1,3 +1,4 @@
+import { SecretsManager } from "@tuttiai/core";
 /** Format a number with commas (e.g. 12345 → "12,345"). */
 export function formatNumber(n: number): string {
   return n.toLocaleString("en-US");
@@ -37,13 +38,26 @@ export function authorLabel(msg: {
  * "channel_not_found", "not_authed", "ratelimited"). We map the common
  * ones to actionable hints and pass others through verbatim.
  */
-export function slackErrorMessage(error: unknown, context?: string): string {
+/** Tell the caller exactly when to retry a rate-limited call, instead of looping. */
+function describeRateLimit(where: string, retryAfter: number | undefined): string {
+  const wait =
+    typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0
+      ? `Retry-After is ${Math.ceil(retryAfter)} seconds. Do not retry before then.`
+      : "Slack did not report Retry-After. Wait at least 60 seconds before retrying.";
+  return `Slack rate limit exceeded${where}.\n${wait}`;
+}
+
+function describeSlackErrorMessage(error: unknown, context?: string): string {
   const where = context ? ` for ${context}` : "";
   if (error instanceof Error) {
     const e = error as {
       data?: { error?: string; needed?: string; provided?: string };
       code?: string;
+      retryAfter?: number;
     };
+    if (e.code === "slack_webapi_rate_limited_error" || e.data?.error === "ratelimited") {
+      return describeRateLimit(where, e.retryAfter);
+    }
     const slackCode = e.data?.error;
 
     if (slackCode === "not_authed" || slackCode === "invalid_auth") {
@@ -52,6 +66,9 @@ export function slackErrorMessage(error: unknown, context?: string): string {
     if (slackCode === "missing_scope") {
       const needed = e.data?.needed ? ` (needs scope: ${e.data.needed})` : "";
       return `Slack rejected the request${where} because the bot is missing a required OAuth scope${needed}.\nReinstall the app to the workspace after adding the scope.`;
+    }
+    if (slackCode === "file_not_found") {
+      return `File not found${where}.\nThe file id is wrong, the file was deleted, or the bot cannot see the channel it was shared in (invite it, and make sure it has the files:read scope).`;
     }
     if (slackCode === "channel_not_found") {
       return `Channel not found${where}.\nThe channel id is wrong, the channel was deleted, or the bot has not been invited to it (try /invite @your-bot in the channel).`;
@@ -71,9 +88,6 @@ export function slackErrorMessage(error: unknown, context?: string): string {
     if (slackCode === "cant_delete_message") {
       return `Slack refused to delete the message${where}.\nBots can only delete messages they posted, or any message if the token has chat:write.customize.`;
     }
-    if (slackCode === "ratelimited") {
-      return `Slack rate limit exceeded${where}.\nSlow down and retry after the window resets (Slack returns Retry-After in seconds).`;
-    }
     if (slackCode === "msg_too_long") {
       return `Message too long${where}.\nSlack rejects messages above 40,000 characters (and recommends staying under 4,000).`;
     }
@@ -90,4 +104,20 @@ export function slackErrorMessage(error: unknown, context?: string): string {
     return `Slack API error${where}: ${error.message}`;
   }
   return String(error);
+}
+
+/**
+ * Describe a failure for a tool result. The text is passed through
+ * `SecretsManager.redact` so a token or key carried in an upstream error
+ * message or request URL never reaches the model.
+ */
+export function slackErrorMessage(error: unknown, context?: string): string {
+  return SecretsManager.redact(describeSlackErrorMessage(error, context));
+}
+
+/** Render a byte count compactly, e.g. 2048 → "2.0 KiB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }

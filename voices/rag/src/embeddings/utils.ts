@@ -11,6 +11,9 @@ export class EmbeddingRequestError extends Error {
   }
 }
 
+/** Longest one embedding request may take before it is abandoned and retried. */
+export const EMBEDDING_TIMEOUT_MS = 60_000;
+
 const DEFAULT_MAX_RETRIES = 3;
 const BASE_BACKOFF_MS = 500;
 
@@ -77,4 +80,22 @@ export function normalize(v: number[]): number[] {
   if (sumSq === 0) return v.slice();
   const inv = 1 / Math.sqrt(sumSq);
   return v.map((x) => x * inv);
+}
+
+/**
+ * `fetch` that aborts after {@link EMBEDDING_TIMEOUT_MS}. The abort surfaces as
+ * a 408 {@link EmbeddingRequestError}, which {@link withRetry} treats as transient.
+ */
+export async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new EmbeddingRequestError(`Embedding request timed out after ${EMBEDDING_TIMEOUT_MS / 1000}s`, 408),
+    );
+  }, EMBEDDING_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }

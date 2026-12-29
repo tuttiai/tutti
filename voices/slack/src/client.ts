@@ -7,6 +7,20 @@ import {
   type SlackEventLike,
 } from "./socket-mode.js";
 
+/** Narrow shape of a file attached to a message, or returned by files.info. */
+export interface SlackFileLike {
+  id: string;
+  name?: string;
+  title?: string;
+  mimetype?: string;
+  filetype?: string;
+  size?: number;
+  mode?: string;
+  is_external?: boolean;
+  url_private?: string;
+  url_private_download?: string;
+}
+
 /** Narrow shape of a Slack message returned by conversations.history. */
 export interface SlackMessageLike {
   type?: string;
@@ -19,6 +33,7 @@ export interface SlackMessageLike {
   text?: string;
   edited?: { ts: string; user?: string };
   permalink?: string;
+  files?: SlackFileLike[];
 }
 
 /** Narrow shape of a channel returned by conversations.list / .info. */
@@ -103,7 +118,24 @@ export interface SlackClientLike {
       latest?: string;
       oldest?: string;
       inclusive?: boolean;
-    }): Promise<{ ok: boolean; messages?: SlackMessageLike[]; has_more?: boolean }>;
+      cursor?: string;
+    }): Promise<{
+      ok: boolean;
+      messages?: SlackMessageLike[];
+      has_more?: boolean;
+      response_metadata?: { next_cursor?: string };
+    }>;
+    replies(args: {
+      channel: string;
+      ts: string;
+      limit?: number;
+      cursor?: string;
+    }): Promise<{
+      ok: boolean;
+      messages?: SlackMessageLike[];
+      has_more?: boolean;
+      response_metadata?: { next_cursor?: string };
+    }>;
     list(args?: {
       types?: string;
       limit?: number;
@@ -137,6 +169,9 @@ export interface SlackClientLike {
   team: {
     info(args?: { team?: string }): Promise<{ ok: boolean; team?: SlackTeamLike }>;
   };
+  files: {
+    info(args: { file: string }): Promise<{ ok: boolean; file?: SlackFileLike }>;
+  };
 }
 
 /** Synchronous factory used by SlackClientWrapper; swappable in tests. */
@@ -148,7 +183,13 @@ function defaultFactory(token: string): SlackClientLike {
   // reactions / users / team are all present on the instance with the
   // matching signatures. We cast through `unknown` once at this boundary
   // to avoid leaking the wider WebClient surface into every tool.
-  return new WebClient(token) as unknown as SlackClientLike;
+  // rejectRateLimitedCalls: by default the WebClient sleeps through a 429 and
+  // retries for up to ~30 minutes, which stalls the agent silently. Rejecting
+  // lets the tool report Retry-After and the agent decide.
+  return new WebClient(token, {
+    rejectRateLimitedCalls: true,
+    retryConfig: { retries: 2 },
+  }) as unknown as SlackClientLike;
 }
 
 /**
@@ -429,7 +470,7 @@ export function createSlackClient(options: SlackClientOptions = {}): SlackClient
     return {
       kind: "missing",
       message:
-        "Slack voice is not configured. Set SLACK_BOT_TOKEN to a bot user token (xoxb-...) from https://api.slack.com/apps. The app must be installed to the target workspace with at least these scopes: channels:read, channels:history, chat:write, reactions:write, users:read, team:read; add groups:read + groups:history for private channels and im:write for DMs.",
+        "Slack voice is not configured. Set SLACK_BOT_TOKEN to a bot user token (xoxb-...) from https://api.slack.com/apps. The app must be installed to the target workspace with at least these scopes: channels:read, channels:history, chat:write, reactions:write, users:read, team:read; add files:read to read attachments, groups:read + groups:history for private channels and im:write for DMs.",
     };
   }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 
+import { ensurePendingIndex, ensureResumeColumn } from "./postgres-schema.js";
 import type { InterruptStore } from "./store.js";
 import type {
   InterruptCreateInput,
@@ -51,7 +52,8 @@ interface InterruptRow {
  *   requested_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  *   resolved_at    TIMESTAMPTZ,
  *   resolved_by    TEXT,
- *   denial_reason  TEXT
+ *   denial_reason  TEXT,
+ *   resume_claimed_at TIMESTAMPTZ
  * );
  * CREATE INDEX idx_tutti_interrupts_pending
  *   ON tutti_interrupts(session_id, requested_at)
@@ -168,6 +170,25 @@ export class PostgresInterruptStore implements InterruptStore {
     return result.rows.map(rowToRequest);
   }
 
+  /**
+   * Claim the right to act on a resolved request, once, across every process
+   * sharing the table. One conditional `UPDATE ... RETURNING`: Postgres
+   * serialises concurrent claims on the row, so exactly one sees it unclaimed.
+   *
+   * @param interrupt_id - The request's id.
+   * @returns `true` for the first claim of a resolved request, `false` for a later one, an unknown id, or a request still pending.
+   */
+  async claimResume(interrupt_id: string): Promise<boolean> {
+    await this.ensureSchema();
+    const result = await this.pool.query<{ id: string }>(
+      "UPDATE " + this.table + " SET resume_claimed_at = NOW() " +
+        "WHERE id = $1 AND status <> 'pending' AND resume_claimed_at IS NULL " +
+        "RETURNING id",
+      [interrupt_id],
+    );
+    return result.rows.length > 0;
+  }
+
   /** Close the connection pool. Call on shutdown. */
   async close(): Promise<void> {
     await this.pool.end();
@@ -175,7 +196,12 @@ export class PostgresInterruptStore implements InterruptStore {
 
   private ensureSchema(): Promise<void> {
     if (!this.ready) {
-      this.ready = this.bootstrap();
+      this.ready = this.bootstrap().catch((err: unknown) => {
+        // Forget a failed attempt so the next call retries: a database that was
+        // still starting must not leave the store broken until a restart.
+        this.ready = undefined;
+        throw err;
+      });
     }
     return this.ready;
   }
@@ -194,13 +220,13 @@ export class PostgresInterruptStore implements InterruptStore {
         "denial_reason TEXT" +
         ")",
     );
-    // Partial index on the pending set — review queues poll this
+    // Added after the first release, so an existing table gains it. Neither
+    // step touches a table that already has what it needs, so a role that does
+    // not own the table can still start.
+    await ensureResumeColumn(this.pool, this.table);
+    // Partial index on the pending set: review queues poll this
     // often, and the resolved history can grow without bound.
-    await this.pool.query(
-      "CREATE INDEX IF NOT EXISTS idx_" + this.table + "_pending " +
-        "ON " + this.table + "(session_id, requested_at) " +
-        "WHERE status = 'pending'",
-    );
+    await ensurePendingIndex(this.pool, this.table);
   }
 }
 

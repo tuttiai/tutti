@@ -113,6 +113,7 @@ function discordMessageToInboxMessage(msg: DiscordMessageLike): InboxMessage | n
     platform: "discord",
     platform_user_id: msg.author.id,
     platform_chat_id: msg.channelId,
+    ...(msg.id ? { platform_message_id: msg.id } : {}),
     text,
     timestamp: msg.createdTimestamp,
     raw: msg,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { END, defineGraph } from "@tuttiai/core";
-import type { AgentConfig, ChatResponse } from "@tuttiai/types";
+import type { AgentConfig } from "@tuttiai/types";
 
 import { buildTestServer, textResponse, API_KEY } from "./helpers.js";
 
@@ -27,7 +27,7 @@ describe("GET /graph", () => {
   });
 
   it("returns an empty graph when no graph is configured", async () => {
-    ({ app } = await buildTestServer([textResponse("unused") as ChatResponse]));
+    ({ app } = await buildTestServer([textResponse("unused")]));
 
     const res = await app.inject({ method: "GET", url: "/graph", headers: HEADERS });
 
@@ -45,18 +45,14 @@ describe("GET /graph", () => {
       .edge("qa", END)
       .build();
 
-    ({ app } = await buildTestServer([textResponse("unused") as ChatResponse], {
+    ({ app } = await buildTestServer([textResponse("unused")], {
       config: { graph },
     }));
 
     const res = await app.inject({ method: "GET", url: "/graph", headers: HEADERS });
     expect(res.statusCode).toBe(200);
 
-    const body = res.json() as {
-      entrypoint?: string;
-      nodes: { id: string; description?: string }[];
-      edges: { source: string; target: string; label?: string; has_condition?: boolean }[];
-    };
+    const body = res.json();
     expect(body.entrypoint).toBe("planner");
     expect(body.nodes.map((n) => n.id).sort()).toEqual(["__end__", "coder", "planner", "qa"]);
     expect(body.nodes.find((n) => n.id === "coder")?.description).toBe("writes code");
@@ -75,14 +71,12 @@ describe("GET /graph", () => {
       .edge("no", END)
       .build();
 
-    ({ app } = await buildTestServer([textResponse("unused") as ChatResponse], {
+    ({ app } = await buildTestServer([textResponse("unused")], {
       config: { graph },
     }));
 
     const res = await app.inject({ method: "GET", url: "/graph", headers: HEADERS });
-    const body = res.json() as {
-      edges: { source: string; target: string; has_condition?: boolean }[];
-    };
+    const body = res.json();
 
     const fromClassifier = body.edges.filter((e) => e.source === "classifier");
     expect(fromClassifier).toHaveLength(2);

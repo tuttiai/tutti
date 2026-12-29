@@ -6,11 +6,12 @@
  * version comparison.
  */
 
-import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import chalk from "chalk";
 import ora from "ora";
+import { runPackageManager } from "../package-manager.js";
+import type { PackageManager } from "../package-manager.js";
 
 const TUTTI_PACKAGES = [
   "@tuttiai/core",
@@ -28,10 +29,9 @@ const TUTTI_PACKAGES = [
 
 function getInstalledVersion(pkg: string): string | null {
   try {
-    const out = execSync(`npm list ${pkg} --depth=0 --json 2>/dev/null`, {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const result = runPackageManager("npm", ["list", pkg, "--depth=0", "--json"], { capture: true });
+    if (!result.ok) return null;
+    const out = result.stdout;
     const data = JSON.parse(out) as { dependencies?: Record<string, { version?: string }> };
     const deps = data.dependencies;
     if (!deps) return null;
@@ -45,17 +45,13 @@ function getInstalledVersion(pkg: string): string | null {
 }
 
 function getLatestVersion(pkg: string): string | null {
-  try {
-    return execSync(`npm view ${pkg} version 2>/dev/null`, {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
-  } catch {
-    return null;
-  }
+  const result = runPackageManager("npm", ["view", pkg, "version"], { capture: true });
+  if (!result.ok) return null;
+  const version = result.stdout.trim();
+  return version === "" ? null : version;
 }
 
-function detectPackageManager(): "npm" | "yarn" | "pnpm" {
+function detectPackageManager(): PackageManager {
   const cwd = process.cwd();
   if (existsSync(resolve(cwd, "yarn.lock"))) return "yarn";
   if (existsSync(resolve(cwd, "pnpm-lock.yaml"))) return "pnpm";
@@ -63,15 +59,10 @@ function detectPackageManager(): "npm" | "yarn" | "pnpm" {
 }
 
 function isGlobalInstall(): boolean {
-  try {
-    const globalPrefix = execSync("npm prefix -g", {
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
-    return process.argv[1]?.startsWith(globalPrefix) ?? false;
-  } catch {
-    return false;
-  }
+  const result = runPackageManager("npm", ["prefix", "-g"], { capture: true });
+  if (!result.ok) return false;
+  const globalPrefix = result.stdout.trim();
+  return globalPrefix !== "" && (process.argv[1]?.startsWith(globalPrefix) ?? false);
 }
 
 export function updateCommand(): void {
@@ -95,10 +86,10 @@ export function updateCommand(): void {
 
     if (isGlobalInstall()) {
       const updateSpinner = ora("Updating global CLI...").start();
-      try {
-        execSync("npm install -g tutti-ai@latest", { stdio: "pipe" });
+      const globalResult = runPackageManager("npm", ["install", "-g", "tutti-ai@latest"], { capture: true });
+      if (globalResult.ok) {
         updateSpinner.succeed("CLI updated to " + cliLatest);
-      } catch {
+      } else {
         updateSpinner.fail("Failed to update global CLI");
         console.log(chalk.dim("  Run manually: npm install -g tutti-ai@latest"));
       }
@@ -178,17 +169,14 @@ export function updateCommand(): void {
 
   console.log();
   const pm = detectPackageManager();
-  const installCmd = pm === "yarn"
-    ? "yarn add " + toUpdate.join(" ")
-    : pm === "pnpm"
-      ? "pnpm add " + toUpdate.join(" ")
-      : "npm install " + toUpdate.join(" ");
+  const installArgs = [pm === "npm" ? "install" : "add", ...toUpdate];
+  const installCmd = [pm, ...installArgs].join(" ");
 
   const updateSpinner = ora("Updating " + toUpdate.length + " package(s)...").start();
-  try {
-    execSync(installCmd, { cwd: process.cwd(), stdio: "pipe" });
+  const updated = runPackageManager(pm, installArgs, { capture: true });
+  if (updated.ok) {
     updateSpinner.succeed("Updated " + toUpdate.length + " package(s)");
-  } catch {
+  } else {
     updateSpinner.fail("Update failed");
     console.log(chalk.dim("  Run manually: " + installCmd));
   }

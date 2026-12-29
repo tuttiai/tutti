@@ -112,6 +112,19 @@ suite("RedisCheckpointStore (integration)", () => {
     expect(loaded?.tool_results).toEqual(cp.tool_results);
   });
 
+  it("never moves latest back to a lower turn", async () => {
+    const id = sessionId + "-order";
+    await store.save(mkCheckpoint(id, 5));
+    await store.save(mkCheckpoint(id, 3));
+    expect((await store.loadLatest(id))?.turn).toBe(5);
+    expect((await store.load(id, 3))?.turn).toBe(3);
+
+    // Concurrent saves in either order end on the highest turn.
+    await Promise.all([6, 9, 7, 8].map((t) => store.save(mkCheckpoint(id, t))));
+    expect((await store.loadLatest(id))?.turn).toBe(9);
+    await store.delete(id);
+  });
+
   it("delete removes every key for the session", async () => {
     const id2 = sessionId + "-del";
     await store.save(mkCheckpoint(id2, 0));

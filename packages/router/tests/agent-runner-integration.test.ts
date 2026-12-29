@@ -32,7 +32,6 @@ class StubProvider implements LLMProvider {
     };
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
   async *stream(_req: ChatRequest): AsyncGenerator<StreamChunk> {
     // unused in this test
   }

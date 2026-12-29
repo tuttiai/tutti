@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import rateLimit from "@fastify/rate-limit";
-import { verifyMetaSignature } from "./signature.js";
+import { safeEqual, verifyMetaSignature } from "./signature.js";
 import type { InboundWebhookPayload } from "./types.js";
 
 declare module "fastify" {
@@ -117,7 +117,12 @@ export async function buildWebhookServer(
     const mode = q["hub.mode"];
     const token = q["hub.verify_token"];
     const challenge = q["hub.challenge"];
-    if (mode === "subscribe" && token === options.verifyToken && typeof challenge === "string") {
+    if (
+      mode === "subscribe" &&
+      typeof token === "string" &&
+      safeEqual(token, options.verifyToken) &&
+      typeof challenge === "string"
+    ) {
       reply
         .code(200)
         .header("content-type", "text/plain; charset=utf-8")

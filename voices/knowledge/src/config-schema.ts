@@ -1,6 +1,19 @@
 import { z } from "zod";
 
 /**
+ * True when the address is a bare service address. Credentials in the authority would be sent
+ * to the host and leak into logs, and a query or fragment would be glued into every request path.
+ */
+function isPlainServiceUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.username === "" && parsed.password === "" && parsed.search === "" && parsed.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Serialisable configuration for the `knowledge` voice.
  *
  * `url` and `token` are set by whoever deploys the agent, never by the model: no tool takes an
@@ -14,6 +27,7 @@ export const KnowledgeVoiceConfigSchema = z
       .string()
       .url()
       .refine((value) => /^https?:\/\//i.test(value), "knowledge: url must be an http or https address")
+      .refine(isPlainServiceUrl, "knowledge: url must not carry credentials, a query string or a fragment")
       .describe(
         "The knowledge service's address for this agent. GET <url>/bases and POST <url>/search are called under it.",
       ),

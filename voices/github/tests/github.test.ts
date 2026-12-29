@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Octokit } from "@octokit/rest";
 import type { ToolContext } from "@tuttiai/types";
 import { GitHubVoice } from "../src/index.js";
 import { createListIssuesTool } from "../src/tools/list-issues.js";
@@ -40,7 +41,8 @@ function createMockOctokit() {
     search: {
       code: vi.fn(),
     },
-  } as any;
+  // Partial mock: only the endpoints the tools under test call.
+  } as unknown as Octokit;
 }
 
 let octokit: ReturnType<typeof createMockOctokit>;
@@ -54,10 +56,10 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("GitHubVoice", () => {
-  it("implements Voice with 23 tools", () => {
+  it("implements Voice with 27 tools", () => {
     const voice = new GitHubVoice({ token: "fake" });
     expect(voice.name).toBe("github");
-    expect(voice.tools).toHaveLength(23);
+    expect(voice.tools).toHaveLength(27);
   });
 
   it("lists commit and CI reads, then branch and commit tools, then pull request writes", () => {
@@ -82,6 +84,10 @@ describe("GitHubVoice", () => {
       "merge_pull_request",
       "mark_ready_for_review",
       "create_review",
+      "get_review",
+      "list_review_threads",
+      "reply_to_review_comment",
+      "resolve_review_thread",
       "get_file_contents",
       "search_code",
       "list_repositories",
@@ -103,6 +109,8 @@ describe("GitHubVoice", () => {
       "merge_pull_request",
       "mark_ready_for_review",
       "create_review",
+      "reply_to_review_comment",
+      "resolve_review_thread",
     ]);
   });
 });
@@ -185,8 +193,7 @@ describe("list_issues", () => {
   });
 
   it("includes status code on 404 error", async () => {
-    const err = new Error("Not Found");
-    (err as any).status = 404;
+    const err = Object.assign(new Error("Not Found"), { status: 404 });
     octokit.issues.listForRepo.mockRejectedValue(err);
 
     const tool = createListIssuesTool(octokit);
@@ -201,8 +208,7 @@ describe("list_issues", () => {
   });
 
   it("includes rate limit message on 403 error", async () => {
-    const err = new Error("API rate limit exceeded");
-    (err as any).status = 403;
+    const err = Object.assign(new Error("API rate limit exceeded"), { status: 403 });
     octokit.issues.listForRepo.mockRejectedValue(err);
 
     const tool = createListIssuesTool(octokit);
@@ -217,8 +223,7 @@ describe("list_issues", () => {
   });
 
   it("includes auth message on 401 error", async () => {
-    const err = new Error("Bad credentials");
-    (err as any).status = 401;
+    const err = Object.assign(new Error("Bad credentials"), { status: 401 });
     octokit.issues.listForRepo.mockRejectedValue(err);
 
     const tool = createListIssuesTool(octokit);
@@ -400,7 +405,7 @@ describe("get_pull_request", () => {
 
     const content = await read();
 
-    expect(octokit.pulls.listReviews).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 10, per_page: 100 });
+    expect(octokit.pulls.listReviews).toHaveBeenCalledWith({ owner: "o", repo: "r", pull_number: 10, per_page: 100, page: 1 });
     expect(content).toContain("Inline review comments: 0");
     expect(content).toContain("Reviews: 2");
     expect(content).toContain("  - commented by chihab-a on 0d3d1b7 at 2026-10-06T07:58:00Z (review 5425236748)");
@@ -417,15 +422,15 @@ describe("get_pull_request", () => {
     expect(content).toContain("Reviews: could not be read [403]");
   });
 
-  it("says when it shows only the first hundred reviews", async () => {
+  it("says when it shows only the latest hundred reviews", async () => {
     octokit.pulls.get.mockResolvedValue({ data: { ...PR, draft: true } });
     const many = Array.from({ length: 100 }, (_, id) => ({ id, state: "COMMENTED", user: null, commit_id: null, submitted_at: "2026-10-06T08:00:00Z" }));
-    octokit.pulls.listReviews.mockResolvedValue({ data: many });
+    octokit.pulls.listReviews.mockResolvedValueOnce({ data: many }).mockResolvedValueOnce({ data: [many[0]] });
 
     const content = await read();
 
     expect(content).toContain("State: open (draft)");
-    expect(content).toContain("Reviews: 100 (showing the first 100)");
+    expect(content).toContain("Reviews: 101 (showing the latest 100)");
     expect(content).toContain("  - commented by unknown at 2026-10-06T08:00:00Z (review 0)");
   });
 });
@@ -822,7 +827,7 @@ describe("format utilities", () => {
 
   it("ghErrorMessage handles 403", () => {
     const err = Object.assign(new Error("Forbidden"), { status: 403 });
-    expect(ghErrorMessage(err)).toContain("rate limited");
+    expect(ghErrorMessage(err)).toContain("permission problem");
   });
 
   it("ghErrorMessage handles 404", () => {

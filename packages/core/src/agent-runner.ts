@@ -17,24 +17,31 @@ import type {
   Tool,
   ToolContext,
   ToolDefinition,
+  ToolResult,
   ToolResultBlock,
   ToolUseBlock,
   TokenUsage,
   TuttiHooks,
   VoiceContext,
 } from "@tuttiai/types";
+import { toToolEndResult } from "@tuttiai/types";
 import type { Checkpoint, CheckpointStore } from "./checkpoint/index.js";
 import type { EventBus } from "./event-bus.js";
 import { SecretsManager } from "./secrets.js";
-import { askForFinalAnswer, stoppedMidWork } from "./final-answer.js";
+import { answerUnrunToolCalls, askForFinalAnswer, stoppedMidWork } from "./final-answer.js";
 import { abortable, abortError, raceAbort, throwIfAborted, withSignal } from "./run-abort.js";
+import { isRetryableProviderError, MAX_RETRY_AFTER_SECONDS } from "./providers/provider-errors.js";
 import { scopeFor, toolCallScope } from "./delegation/tool-call-scope.js";
 import { toolInputSchema } from "./tool-schema.js";
+import { callContext } from "./tool-call-context.js";
 import { PromptGuard } from "./prompt-guard.js";
-import { TokenBudget } from "./token-budget.js";
+import { warnOnToolCollisions } from "./tool-collisions.js";
+import type { TokenBudget } from "./token-budget.js";
 import type { SemanticMemoryStore } from "./memory/semantic.js";
 import type { AgentRunOptions, UserMemoryStore } from "./memory/user/types.js";
 import type { UserModelStore } from "./memory/user-model.js";
+import { requestForEvent } from "./context/media.js";
+import { checkResultMedia } from "./runner/result-media.js";
 import { RunnerMemoryRegistry } from "./runner/memory-registry.js";
 import { injectMemories } from "./runner/memory-prompt.js";
 import {
@@ -43,6 +50,8 @@ import {
   inferUserMemories,
   resolveSemanticMemory,
 } from "./runner/memory-run.js";
+import { writeBack } from "./runner/session-write-back.js";
+import { refuseIfMovedOn, sessionMark } from "./runner/session-moved-on.js";
 import type { TrajectoryObserver } from "./skills/observer.js";
 import { hashToolInput } from "./skills/observer.js";
 import type { SkillExecutor } from "./skills/executor.js";
@@ -54,6 +63,8 @@ import { logger } from "./logger.js";
 import { Tracing, getCurrentTraceId, setActiveLlmAttributes } from "./telemetry.js";
 import type { InterruptRequest, InterruptStore } from "./interrupt/index.js";
 import { needsApproval } from "./interrupt/index.js";
+import { budgetFor } from "./interrupt/carried-budget.js";
+import { claimApproval } from "./interrupt/claim.js";
 import { dropWaiter, noteWaiter, takeReplay } from "./interrupt/live-waiters.js";
 import {
   PauseRecorder,
@@ -132,6 +143,13 @@ interface SmartProviderSurface {
    * runner degrades gracefully when it returns `undefined`.
    */
   getLastDecision?: () => { model: string } | undefined;
+  /**
+   * The decision made for one call, keyed by the request object passed to it.
+   * Unlike {@link getLastDecision} it cannot be overwritten by a concurrent
+   * call, so the runner prefers it. Optional: older routers omit it, and the
+   * runner then falls back to `getLastDecision`.
+   */
+  getDecisionFor?: (request: ChatRequest) => { model: string } | undefined;
 }
 
 const DEFAULT_MAX_TURNS = 10;
@@ -201,11 +219,16 @@ async function withRetry<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise
       // A provider cancelled by the run's signal fails like any other call.
       // Retrying it would only start another call nobody is waiting for.
       if (signal?.aborted) throw abortError(signal);
-      if (attempt >= MAX_PROVIDER_RETRIES || !(err instanceof ProviderError)) {
+      if (
+        attempt >= MAX_PROVIDER_RETRIES ||
+        !(err instanceof ProviderError) ||
+        !isRetryableProviderError(err)
+      ) {
         throw err;
       }
       if (err instanceof RateLimitError && err.retryAfter) {
-        const retryAfter = err.retryAfter;
+        // A long Retry-After is reported on the error but not slept in full.
+        const retryAfter = Math.min(err.retryAfter, MAX_RETRY_AFTER_SECONDS);
         logger.warn({ attempt, retryAfter }, "Rate limited, waiting before retry");
         await new Promise((r) => setTimeout(r, retryAfter * 1000));
       } else {
@@ -297,6 +320,16 @@ export class AgentRunner {
       return sp.chat(request, { force_tier: "small", force_reason: "budget-forced" });
     }
     return this.provider.chat(request);
+  }
+
+  /**
+   * The model the router chose for one call. Asks for that call's own decision
+   * first, because with concurrent runs "the last decision" may be another
+   * run's, and falls back to the last decision for routers without it.
+   */
+  private resolvedAutoModel(call: ChatRequest): string | undefined {
+    const sp = this.asSmartProvider();
+    return (sp?.getDecisionFor?.(call) ?? sp?.getLastDecision?.())?.model;
   }
 
   /**
@@ -414,7 +447,11 @@ export class AgentRunner {
     if (pending) {
       this.pendingInterrupts.delete(interrupt_id);
       dropWaiter(this, interrupt_id);
-      if (resolved.status === "approved") {
+      if (!(await claimApproval(this.interruptStore, interrupt_id))) {
+        // Another runtime on the same store already acts on this approval (#132):
+        // stand down without running the tool. The pause outlives this run.
+        pending.reject(new RunAbortedError("the approval was taken over by another runtime"));
+      } else if (resolved.status === "approved") {
         pending.resolve(resolved);
       } else {
         pending.reject(
@@ -590,6 +627,7 @@ export class AgentRunner {
         `Omit session_id to start a new conversation.`,
       );
     }
+    const startMark = sessionMark(session);
 
     return Tracing.agentRun(agent.name, session.id, agent.model, async () => {
       const agentHooks = agent.hooks;
@@ -623,6 +661,7 @@ export class AgentRunner {
           await voice.setup(voiceCtx);
         }
       }
+      warnOnToolCollisions(agent.name, agent.voices);
 
       // Per-run identifier shared between the SkillExecutor's
       // `skill:invoked` emissions and the TrajectoryObserver at run
@@ -710,9 +749,7 @@ export class AgentRunner {
 
       const maxTurns = agent.max_turns ?? DEFAULT_MAX_TURNS;
       const maxToolCalls = agent.max_tool_calls ?? DEFAULT_MAX_TOOL_CALLS;
-      const budget = agent.budget
-        ? new TokenBudget(agent.budget, agent.model ?? "")
-        : undefined;
+      const budget = budgetFor(agent.budget, agent.model ?? "", paused);
 
       // Snapshot daily / monthly cost from the run-cost store at run
       // start. We add this run's accumulating cost to the snapshot for
@@ -767,7 +804,7 @@ export class AgentRunner {
             }
         : undefined;
       const totalUsage: TokenUsage = paused
-        ? { ...paused.usage }
+        ? { input_tokens: paused.usage.input_tokens, output_tokens: paused.usage.output_tokens }
         : resuming && checkpoint
           ? {
               input_tokens: checkpoint.state.prompt_tokens_used,
@@ -826,6 +863,8 @@ export class AgentRunner {
       // Agentic loop. The try/catch around it only exists to surface the
       // last durable checkpoint on crash — the error itself still
       // propagates so callers see the real failure.
+      // Set when the token budget ends the run: no further, paid, call is made after it.
+      let budgetStopped = false;
       try {
       // Agentic loop
       while (turns < maxTurns) {
@@ -914,14 +953,15 @@ export class AgentRunner {
           this.events.emit({
             type: "llm:request",
             agent_name: agent.name,
-            request,
+            request: requestForEvent(request),
           });
         }
 
+        // One request object per LLM call: the router keys its decision on it.
+        const call = withSignal(request, signal);
         const response = replay ?? await Tracing.llmCall(
           agent.model ?? "unknown",
           async () => {
-            const call = withSignal(request, signal);
             const r = await abortable(signal, () => withRetry(() =>
               agent.streaming
                 ? this.streamToResponse(routerScope, call, session.id)
@@ -933,8 +973,7 @@ export class AgentRunner {
             // `model: 'auto'` (no PRICING entry → cost_usd missing),
             // which would silently break run-cost-store accounting.
             if (agent.model === "auto") {
-              const sp = this.asSmartProvider();
-              const resolved = sp?.getLastDecision?.()?.model;
+              const resolved = this.resolvedAutoModel(call);
               if (resolved) {
                 const cost = estimateCost(
                   resolved,
@@ -979,7 +1018,7 @@ export class AgentRunner {
         // llmCall callback above.
         const resolvedModel =
           agent.model === "auto"
-            ? this.asSmartProvider()?.getLastDecision?.()?.model
+            ? this.resolvedAutoModel(call)
             : undefined;
 
         // Check budget. Token limits keep their soft-break semantics
@@ -1008,6 +1047,9 @@ export class AgentRunner {
               cost_usd: budget.estimated_cost_usd,
             });
             messages.push({ role: "assistant", content: response.content });
+            // The calls will not run, but the saved history must still answer each of them.
+            answerUnrunToolCalls(messages, response.content, "the token budget was exceeded");
+            budgetStopped = true;
             break;
           }
           if (cfg?.max_tokens) {
@@ -1080,6 +1122,8 @@ export class AgentRunner {
           agent_name: agent.name,
           session_id: session.id,
           turn: turns,
+          // A copy: totalUsage keeps being mutated by later turns.
+          usage: { ...totalUsage },
         });
 
         // If the model is done talking, exit the loop
@@ -1118,7 +1162,9 @@ export class AgentRunner {
         // Pass the audit array only when an observer is wired —
         // executeTool short-circuits the hash + push when undefined.
         const auditSink = this.trajectoryObserver ? trajectoryAudit : undefined;
-        const recorder = this.pauseRecorder(session.id, turns, messages, totalUsage, toolUseBlocks);
+        // The run's spend at the pause, kept in the checkpoint so a resumed run's budget carries on from it.
+        const pauseUsage = budget ? { ...totalUsage, cost_usd: budget.estimated_cost_usd } : totalUsage;
+        const recorder = this.pauseRecorder(session.id, turns, messages, pauseUsage, toolUseBlocks);
         const toolResults: ToolResultBlock[] = await Promise.all(
           toolUseBlocks.map((block) =>
             this.executeTool(
@@ -1225,7 +1271,7 @@ export class AgentRunner {
 
       // A limit stopped the agent right after it asked for more tools, so it has
       // said nothing yet. Give it one call to answer from what it already has.
-      if (output.trim() === "" && stoppedMidWork(messages)) {
+      if (!budgetStopped && output.trim() === "" && stoppedMidWork(messages)) {
         logger.warn({ agent: agent.name, session: session.id, turns }, "Run reached its limit before answering; asking for a final answer");
         askForFinalAnswer(messages);
         const finalRequest = withSignal({ model: agent.model, system: baseSystemPrompt, messages, tools: toolDefs.length > 0 ? toolDefs : undefined }, signal);
@@ -1235,6 +1281,7 @@ export class AgentRunner {
             : this.callProviderChat(routerScope, finalRequest, budget),
         signal));
         addUsage(totalUsage, finalResponse.usage);
+        budget?.add(finalResponse.usage.input_tokens, finalResponse.usage.output_tokens);
         messages.push({ role: "assistant", content: finalResponse.content });
         output = extractText(finalResponse.content);
       }
@@ -1281,6 +1328,7 @@ export class AgentRunner {
             signal));
 
             addUsage(totalUsage, retryResponse.usage);
+            budget?.add(retryResponse.usage.input_tokens, retryResponse.usage.output_tokens);
             messages.push({ role: "assistant", content: retryResponse.content });
 
             output = extractText(retryResponse.content);
@@ -1301,9 +1349,12 @@ export class AgentRunner {
         }
       }
 
-      // Persist updated messages
-      this.sessions.update(session.id, messages);
+      // Persist updated messages, unless another runtime finished this durable
+      // run's turn while it was held (#133).
+      if (durableEnabled) await refuseIfMovedOn(this.sessions, session.id, startMark);
+      writeBack(this.sessions, session, messages);
       await this.clearPause(session.id, durableEnabled);
+      if (durableEnabled) await this.dropCompletedCheckpoints(session.id);
 
       logger.info(
         { agent: agent.name, session: session.id, turns, usage: totalUsage },
@@ -1564,6 +1615,23 @@ export class AgentRunner {
     }
   }
 
+  /**
+   * Drop a completed durable run's checkpoints. They exist to resume a run that
+   * did not finish; left behind, the session's next run would restore them and
+   * drop its own input (#153). A failed or aborted run keeps them. Best-effort.
+   */
+  private async dropCompletedCheckpoints(session_id: string): Promise<void> {
+    if (!this.checkpointStore) return;
+    try {
+      await this.checkpointStore.delete(session_id);
+    } catch (err) {
+      logger.warn(
+        { session: session_id, error: err instanceof Error ? err.message : String(err) },
+        "Could not delete the completed run's checkpoints",
+      );
+    }
+  }
+
   private async executeTool(
     tools: Tool[],
     block: ToolUseBlock,
@@ -1684,54 +1752,42 @@ export class AgentRunner {
         }
 
         // Cache lookup on the parsed input so semantically-equal inputs hit.
+        // A hit skips only the execution: the cache holds the raw result, so
+        // it still passes the afterToolCall hooks, redaction and the injection
+        // scan below, exactly like a fresh one.
+        let cached: ToolResult | null = null;
         if (cacheable && this.toolCache) {
-          const cached = await this.toolCache.get(scopedTool, parsed);
-          if (cached) {
-            this.events.emit({
-              type: "cache:hit",
-              agent_name: context.agent_name,
-              tool: block.name,
-            });
-            this.events.emit({
-              type: "tool:end",
-              agent_name: context.agent_name,
-              tool_name: block.name,
-              result: cached,
-            });
-            pushAudit(cached.is_error !== true);
-            return {
-              type: "tool_result" as const,
-              tool_use_id: block.id,
-              content: PromptGuard.wrap(block.name, cached.content),
-              is_error: cached.is_error,
-            };
-          }
+          cached = await this.toolCache.get(scopedTool, parsed);
           this.events.emit({
-            type: "cache:miss",
+            type: cached ? "cache:hit" : "cache:miss",
             agent_name: context.agent_name,
             tool: block.name,
           });
         }
 
-        // The last point before the tool acts. An approval granted after
-        // the caller left, or a sibling call that saw the abort, stops here.
-        throwIfAborted(signal);
+        let result: ToolResult;
+        if (cached) {
+          result = cached;
+        } else {
+          // The last point before the tool acts. An approval granted after
+          // the caller left, or a sibling call that saw the abort, stops here.
+          throwIfAborted(signal);
 
-        let result = await this.executeWithTimeout(
-          () => toolCallScope.run(scopeFor(block.id, context.session_id, signal), () => tool.execute(parsed, context)),
-          timeoutMs,
-          block.name,
-        );
+          // Each call gets its own signal and progress reporter; a timeout aborts it.
+          const call = callContext(context, { block, events: this.events, runSignal: signal });
+          result = await this.executeWithTimeout(
+            () => toolCallScope.run(scopeFor(block.id, context.session_id, signal), () => tool.execute(parsed, call.context)),
+            timeoutMs,
+            block.name,
+          )
+            .catch((error: unknown) => call.fail(error))
+            .finally(() => call.settle());
 
-        // Populate cache with the successful raw result. Skip error results
-        // so transient failures don't get pinned for minutes.
-        if (cacheable && this.toolCache && !result.is_error) {
-          await this.toolCache.set(
-            scopedTool,
-            parsed,
-            result,
-            cacheCfg?.ttl_ms,
-          );
+          // Populate cache with the successful raw result. Skip error results
+          // so transient failures don't get pinned for minutes.
+          if (cacheable && this.toolCache && !result.is_error) {
+            await this.toolCache.set(scopedTool, parsed, result, cacheCfg?.ttl_ms);
+          }
         }
 
         // afterToolCall hooks — may modify result
@@ -1742,13 +1798,22 @@ export class AgentRunner {
           if (agentMod) result = agentMod;
         }
 
-        logger.debug({ tool: block.name, result: result.content }, "Tool completed");
+        // A tool that returns { is_error: true } instead of throwing carries a
+        // provider's error text, which can echo a credential. Thrown errors are
+        // redacted in the catch below; this covers the returned ones.
+        if (result.is_error === true) {
+          result = { ...result, content: SecretsManager.redact(result.content) };
+        }
+
+        result = checkResultMedia(result);
+
+        logger.debug({ tool: block.name, result: result.content, media: result.media?.length ?? 0 }, "Tool completed");
 
         this.events.emit({
           type: "tool:end",
           agent_name: context.agent_name,
           tool_name: block.name,
-          result,
+          result: toToolEndResult(result),
         });
 
         // Scan for prompt injection and wrap content
@@ -1772,6 +1837,7 @@ export class AgentRunner {
           tool_use_id: block.id,
           content: PromptGuard.wrap(block.name, result.content),
           is_error: result.is_error,
+          ...(result.media !== undefined && { media: result.media }),
         };
       } catch (error) {
         // Approval denials are intentional, operator-driven signals to

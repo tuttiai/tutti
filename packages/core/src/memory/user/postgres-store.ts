@@ -224,7 +224,12 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
    */
   private ensureSchema(): Promise<void> {
     if (!this.ready) {
-      this.ready = this.bootstrap();
+      this.ready = this.bootstrap().catch((err: unknown) => {
+        // Forget a failed attempt so the next call retries: a database that was
+        // still starting must not leave the store broken until a restart.
+        this.ready = undefined;
+        throw err;
+      });
     }
     return this.ready;
   }
@@ -280,7 +285,8 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
 
   /**
    * Trim the user's row count back to {@link maxMemoriesPerUser},
-   * keeping the highest-importance + most-recent rows. Errors logged
+   * keeping the highest-importance + most-recent live rows. Expired rows
+   * are outside the kept set, so they never count against the cap. Errors logged
    * not thrown — eviction is best-effort.
    */
   private async enforceCap(user_id: string): Promise<void> {
@@ -289,6 +295,7 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
         "DELETE FROM " + this.table + " WHERE user_id = $1 AND id NOT IN (" +
           "SELECT id FROM " + this.table + " " +
           "WHERE user_id = $1 " +
+          "AND (expires_at IS NULL OR expires_at > NOW()) " +
           "ORDER BY importance DESC, created_at DESC " +
           "LIMIT $2" +
           ")",
