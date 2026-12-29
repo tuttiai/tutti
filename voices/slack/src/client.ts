@@ -125,6 +125,17 @@ export interface SlackClientLike {
       has_more?: boolean;
       response_metadata?: { next_cursor?: string };
     }>;
+    replies(args: {
+      channel: string;
+      ts: string;
+      limit?: number;
+      cursor?: string;
+    }): Promise<{
+      ok: boolean;
+      messages?: SlackMessageLike[];
+      has_more?: boolean;
+      response_metadata?: { next_cursor?: string };
+    }>;
     list(args?: {
       types?: string;
       limit?: number;

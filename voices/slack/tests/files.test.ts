@@ -382,7 +382,7 @@ describe("SlackVoice contract", () => {
   it("exposes get_file next to the existing tools and needs only network by default", () => {
     const voice = new SlackVoice({ token: TOKEN });
     expect(voice.tools.map((t) => t.name)).toContain("get_file");
-    expect(voice.tools).toHaveLength(12);
+    expect(voice.tools).toHaveLength(13);
     expect(voice.required_permissions).toEqual(["network"]);
     expect(voice.tools.find((t) => t.name === "get_file")?.destructive).not.toBe(true);
   });
