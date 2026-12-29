@@ -2,7 +2,8 @@ import { JsonTraceSerializer } from "@opentelemetry/otlp-transformer";
 
 import { sanitiseSpan } from "../redact.js";
 import type { TuttiSpan } from "../types.js";
-import { legacySpanNaming } from "../semconv/naming.js";
+import { resolveSpanNaming, type SpanNamingMode } from "../semconv/mode.js";
+import type { SpanNamingStrategy } from "../semconv/naming.js";
 import { tuttiSpanToReadableSpan } from "./otlp-adapter.js";
 import type { SpanExporter } from "./types.js";
 
@@ -50,6 +51,16 @@ export interface OTLPExporterOptions {
    * callers that want visibility into dropped batches pass a logger here.
    */
   onError?: (err: unknown, attempt: number) => void;
+  /**
+   * Span-naming convention to export with. `"legacy"` (the default) sends
+   * today's names and attributes unchanged. `"genai"` sends the
+   * OpenTelemetry GenAI semantic-convention names (`invoke_agent {agent}`,
+   * `chat {model}`, `execute_tool {tool}`) and `gen_ai.*` attributes, and
+   * leaves tool input and output out; see {@link genAiSpanNaming}. Only the
+   * exported copy changes: in-process span names stay as they are. Any
+   * other value makes the constructor throw.
+   */
+  semconv?: SpanNamingMode;
 }
 
 /** Reject any endpoint that is not plain http(s), such as `file:`, `data:` or `javascript:`. */
@@ -94,16 +105,20 @@ export class OTLPExporter implements SpanExporter {
   /** Auth headers live in a true private field, so logging or serialising the exporter cannot show them. */
   readonly #headers: Readonly<Record<string, string>>;
   private readonly opts: Omit<OTLPExporterOptions, "headers">;
+  private readonly naming: SpanNamingStrategy;
 
   /**
    * @throws {Error} When `endpoint` is not an `http:` or `https:` URL. The
    *   message names the scheme only, never the URL, which may carry credentials.
+   * @throws {Error} When `semconv` is set to anything other than `"legacy"` or
+   *   `"genai"`. Both checks run before the flush timer starts.
    */
   constructor(options: OTLPExporterOptions) {
     assertHttpEndpoint(options.endpoint);
     const { headers, ...opts } = options;
     this.#headers = { ...headers };
     this.opts = opts;
+    this.naming = resolveSpanNaming(opts.semconv, "OTLPExporter");
     const intervalMs = opts.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS;
     this.timer = setInterval(() => {
       void this.flush();
@@ -180,7 +195,7 @@ export class OTLPExporter implements SpanExporter {
 
   private async send(batch: TuttiSpan[]): Promise<void> {
     const payloadBytes = JsonTraceSerializer.serializeRequest(
-      batch.map((span) => tuttiSpanToReadableSpan(sanitiseSpan(span), legacySpanNaming)),
+      batch.map((span) => tuttiSpanToReadableSpan(sanitiseSpan(span), this.naming)),
     );
     if (!payloadBytes) return; // serialiser produced nothing — drop silently
     // Decode to string: JsonTraceSerializer's output is UTF-8 JSON, and

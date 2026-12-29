@@ -125,6 +125,8 @@ const provider = new ClaudeCodeProvider({
 
 **How tools work:** every Claude Code built-in tool, MCP server, hook, plugin and `CLAUDE.md` is switched off (`--tools "" --safe-mode --strict-mcp-config`), so the CLI behaves as a plain model. The model answers through structured output, either with its final text or with calls to your agent's tools, which Tutti's runner then executes exactly as it does for any other provider. Tool names are constrained to the ones offered.
 
+**Images and PDFs from tools:** when a tool result carries media (see [Returning images and PDFs](../contributing/voice-authoring#returning-images-and-pdfs)), the call switches from text input to the CLI's `--input-format stream-json`, which is the only input that can carry an image: one user message holding the prompt text and then each file. Calls without media are unchanged. The CLI then needs `--output-format stream-json --verbose`; Tutti reads the final `result` line from it.
+
 **Sessions and caching:** Claude Code keys its prompt cache to its own session, so a call that starts a new session and re-sends the conversation is written to the cache in full and reads nothing back, on every turn. Measured on 2026-10-05 with CLI 2.1.263, three turns of a growing conversation each wrote about 8,200 tokens and read none. So the provider starts each conversation as a session with a known id and, on the next turn, resumes it (`--resume`) sending only the messages added since its last reply. The same measurement then read about 8,100 tokens from the cache and wrote about 145. Sessions are kept as files under the CLI's own `~/.claude/projects`, as an interactive session's are. The provider sends the whole transcript to a new session whenever it cannot resume safely: the history was rewritten (by a hook, or by `context` shortening), the tools or system prompt changed, the session is more than an hour old, the CLI no longer has it, or another call is already using it.
 
 **Limits:**
@@ -150,6 +152,106 @@ docker run -p 3847:3847 \
 ```
 
 **Errors:** a 401 or 403 becomes `AuthenticationError`; a 429 or a reached usage limit becomes `RateLimitError`; a missing CLI, a timeout or any other failure becomes `ProviderError`, with `status` kept when the API gave one.
+
+## Codex (your own ChatGPT plan)
+
+`CodexCliProvider` answers through a locally installed [OpenAI Codex CLI](https://developers.openai.com/codex/cli) (`codex exec`, verified against 0.180.0), once per turn. It uses the login that CLI holds, so your agents run against your ChatGPT plan instead of per-token API billing.
+
+```ts
+import { CodexCliProvider } from "@tuttiai/core";
+
+const provider = new CodexCliProvider({
+  codex_home: "/login",   // default: the server's CODEX_HOME, else ~/.codex
+  timeout_ms: 300_000,    // default: 10 minutes per turn
+});
+```
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `command` | `codex` | The CLI to run |
+| `timeout_ms` | `600000` | Kill a turn that runs longer than this |
+| `codex_home` | the server's `CODEX_HOME` | Run the CLI with `CODEX_HOME` set to this directory, where it keeps `auth.json` |
+| `runner` | spawns the CLI | Replace the process runner, for tests |
+
+**Signing in:** Tutti never reads or stores a credential for this provider. Run `codex login` once. On a headless machine run `codex login --device-auth`, after enabling device-code login in ChatGPT's security settings. **If `CODEX_API_KEY` is set, Codex uses it and bills the API**, and the provider logs a warning saying so. `OPENAI_API_KEY` is never passed to the CLI.
+
+**Never copy a login to a second place.** A ChatGPT refresh token is single-use, so two copies of `auth.json` invalidate each other and the loser gets `AuthenticationError` ("the login must be renewed"). Share one `CODEX_HOME` (a volume) between processes instead of copying it.
+
+**What is switched off:** the shell, sub-agents, memories, goals, image viewing and generation, computer and browser use, apps, plugins, hooks, web search, project instructions (`AGENTS.md`), user config and skills. The CLI runs read-only in an empty private directory, and the model answers through `--output-schema` with its final text or calls to your agent's tools, which Tutti's runner executes as for any other provider. The flag list is tied to the pinned CLI version, because Codex has no single "plain model" switch: re-check the request the CLI sends (`"tools": []`) whenever you upgrade.
+
+**Limits:**
+- No session is reused. Every call is `--ephemeral` and sends the whole transcript.
+- Images from tool results are attached; PDFs are replaced by a note saying they were not shown.
+- `max_tokens`, `temperature` and `stop_sequences` are ignored, and `stream()` yields the reply once it is complete.
+- Usage counts against your plan's limits. A reached limit surfaces as `RateLimitError`.
+
+:::caution
+OpenAI recommends API keys for automation, and ChatGPT's terms apply to a ChatGPT login. This provider is meant for your **own** agents. To answer other people use `OpenAIProvider` with an API key.
+:::
+
+**In the Docker image**, build with the CLI, mount one shared login at `/login` and select the provider:
+
+```bash
+docker build --build-arg CODEX_VERSION=0.180.0 -t tutti-server:codex .
+docker run -p 3847:3847 -v codex-login:/login \
+  -e TUTTI_API_KEY=key -e TUTTI_PROVIDER=codex-cli -e TUTTI_MODEL=gpt-5.4 \
+  -e CODEX_HOME=/login \
+  tutti-server:codex
+```
+
+With `TUTTI_STATE_DIR` set and no `CODEX_HOME`, the login directory is `<dir>/codex`.
+
+**Errors:** "Not logged in", a 401 or `refresh_token_reused` becomes `AuthenticationError`; a usage limit, 429 or rate limit becomes `RateLimitError`; a missing CLI (`npm install -g @openai/codex`), a timeout or anything else becomes `ProviderError`.
+
+## Gemini CLI (your own Google login)
+
+`GeminiCliProvider` answers through a locally installed [Gemini CLI](https://github.com/google-gemini/gemini-cli) (`gemini -o json`, verified against 0.74.1), once per turn, using the Google login that CLI holds.
+
+:::danger
+**Your Google account is at risk.** Google's [Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy/) (10 April 2026) say that reaching the service "using third-party software, tools, or services" is "a violation of applicable terms and policies" and "may be grounds for suspension or termination of your account". Driving the CLI's Google login from Tutti is exactly that, so you accept the risk to your account. The safe route is `GeminiProvider` with an API key.
+:::
+
+```ts
+import { GeminiCliProvider } from "@tuttiai/core";
+
+const provider = new GeminiCliProvider({
+  home: "/login",       // default: ~/.tutti/gemini-cli
+  timeout_ms: 300_000,  // default: 10 minutes per turn
+});
+```
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `command` | `gemini` | The CLI to run |
+| `timeout_ms` | `600000` | Kill a turn that runs longer than this |
+| `home` | `~/.tutti/gemini-cli` | The directory used as the CLI's `GEMINI_CLI_HOME` (the parent of `.gemini/`). The provider owns it and writes its own `.gemini/settings.json` there |
+| `runner` | spawns the CLI | Replace the process runner, for tests |
+
+**Signing in:** run the CLI once, interactively, with the provider's home: `GEMINI_CLI_HOME=<home> gemini`. The login is saved as `<home>/.gemini/oauth_creds.json`. There is no device-code flow, so on a server copy that file into the home (or share the home as a volume). Without it the provider raises `AuthenticationError` with this hint.
+
+**The home is the provider's.** `GEMINI_CLI_HOME` is always set to `home` and never inherited from the server, so a real `~/.gemini/settings.json` is never overwritten. The settings select the Google login explicitly, which wins over any environment variable, and the CLI sees only an allowlist of the environment: `GEMINI_API_KEY`, `GOOGLE_API_KEY`, the Vertex and Code Assist variables and `GOOGLE_APPLICATION_CREDENTIALS` are left behind because any of them would silently switch the authentication. `GOOGLE_CLOUD_PROJECT` is passed, for Code Assist Standard and Enterprise.
+
+**What is switched off:** every tool (a deny-all policy file), MCP servers, extensions, hooks, skills, context files and usage statistics. The CLI runs in an empty private directory.
+
+**Limits:**
+- The CLI cannot enforce a reply format. The protocol is in the system prompt and the reply is parsed tolerantly (a code fence is stripped); a reply that does not follow it fails the call with `ProviderError`, which the runner retries.
+- Images and PDFs do not work headless, so they are replaced by a note saying they were not shown.
+- No session is reused. Every call sends the whole transcript.
+- `max_tokens`, `temperature` and `stop_sequences` are ignored, and `stream()` yields the reply once it is complete.
+
+**In the Docker image**, build with the CLI, put the login in a shared volume and select the provider:
+
+```bash
+docker build --build-arg GEMINI_CLI_VERSION=0.74.1 -t tutti-server:gemini .
+docker run -p 3847:3847 -v gemini-login:/login \
+  -e TUTTI_API_KEY=key -e TUTTI_PROVIDER=gemini-cli -e TUTTI_MODEL=gemini-2.5-pro \
+  -e TUTTI_GEMINI_CLI_HOME=/login \
+  tutti-server:gemini
+```
+
+The home is `TUTTI_GEMINI_CLI_HOME`, else `<TUTTI_STATE_DIR>/gemini-cli`, else the provider's default.
+
+**Errors:** a 401, 403 or exit code 41 (no usable login) becomes `AuthenticationError`; a 429 becomes `RateLimitError`; a missing CLI (`npm install -g @google/gemini-cli`), a timeout or anything else becomes `ProviderError`.
 
 ## Switching providers
 

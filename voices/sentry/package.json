@@ -1,0 +1,50 @@
+{
+  "name": "@tuttiai/sentry",
+  "version": "0.1.0",
+  "description": "Tutti voice: investigate Sentry issues read-only, with compact, capped summaries that spend few tokens",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "3.25.76"
+  },
+  "peerDependencies": {
+    "@tuttiai/core": ">=0.11.0",
+    "@tuttiai/types": ">=0.9.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tuttiai/tutti",
+    "directory": "voices/sentry"
+  },
+  "homepage": "https://tutti-ai.com",
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "sentry",
+    "observability",
+    "errors",
+    "read-only",
+    "voice"
+  ]
+}

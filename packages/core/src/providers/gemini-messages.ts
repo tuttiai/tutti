@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import type { Content, Part } from "@google/generative-ai";
-import type { ChatMessage } from "@tuttiai/types";
+import type { ChatMessage, ToolResultBlock } from "@tuttiai/types";
+
+import { MEDIA_LIMITS, fitMedia, withNotes } from "./media-limits.js";
 
 /**
  * Mint a tool-call id for a Gemini function call. Gemini's API carries no call
@@ -33,6 +35,19 @@ function toolNamesById(messages: readonly ChatMessage[]): Map<string, string> {
 }
 
 /**
+ * A result's text, with a note for each file left out. Its accepted images and
+ * PDFs are appended to `media` as inline data, led by a text part naming the
+ * call, since a Gemini `functionResponse` carries only JSON.
+ */
+function resultText(block: ToolResultBlock, media: Part[]): string {
+  if (block.media === undefined) return block.content;
+  const fitted = fitMedia(block.media, MEDIA_LIMITS.gemini);
+  if (fitted.accepted.length > 0) media.push({ text: `Files returned by tool call ${block.tool_use_id}:` });
+  for (const m of fitted.accepted) media.push({ inlineData: { mimeType: m.media_type, data: m.data } });
+  return withNotes(block.content, fitted.notes);
+}
+
+/**
  * Convert Tutti messages to Gemini contents. Gemini matches a
  * `functionResponse` to its call by function name and order, not by id, so the
  * name is recovered from the matching `tool_use` in the history. An id with no
@@ -50,16 +65,19 @@ export function toGeminiContents(messages: readonly ChatMessage[]): Content[] {
     if (typeof msg.content === "string") {
       parts.push({ text: msg.content });
     } else {
+      const media: Part[] = [];
       for (const block of msg.content) {
         if (msg.role === "user" && block.type === "tool_result") {
           const name = names.get(block.tool_use_id) ?? block.tool_use_id;
-          parts.push({ functionResponse: { name, response: { content: block.content } } });
+          parts.push({ functionResponse: { name, response: { content: resultText(block, media) } } });
         } else if (msg.role === "assistant" && block.type === "text") {
           parts.push({ text: block.text });
         } else if (msg.role === "assistant" && block.type === "tool_use") {
           parts.push({ functionCall: { name: block.name, args: toArgs(block.input) } });
         }
       }
+      // After every functionResponse, so the responses stay matched to their calls by order.
+      parts.push(...media);
     }
     if (parts.length > 0) contents.push({ role: msg.role === "user" ? "user" : "model", parts });
   }

@@ -1,5 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { ChatMessage, ChatRequest, TokenUsage } from "@tuttiai/types";
+import type { ChatMessage, ChatRequest, ContentBlock, TokenUsage } from "@tuttiai/types";
+
+import { toAnthropicToolResult } from "./anthropic-media.js";
 
 /*
  * Prompt caching. Anthropic caches a request's prefix up to each block that
@@ -44,7 +46,7 @@ export function buildAnthropicPrompt(request: ChatRequest): AnthropicPrompt {
   const last = tools?.at(-1);
   if (system === "" && last) tools?.splice(-1, 1, { ...last, cache_control: EPHEMERAL });
   const messages = request.messages.map((msg, i) =>
-    i === request.messages.length - 1 ? markLast(msg) : { role: msg.role, content: msg.content },
+    i === request.messages.length - 1 ? markLast(msg) : { role: msg.role, content: apiContent(msg.content) },
   );
   return {
     system: system === "" ? "" : [{ type: "text", text: system, cache_control: EPHEMERAL }],
@@ -53,14 +55,23 @@ export function buildAnthropicPrompt(request: ChatRequest): AnthropicPrompt {
   };
 }
 
+/** Message content as the API takes it: tool results with media become native image and PDF blocks. */
+function apiContent(content: string | ContentBlock[]): string | Anthropic.ContentBlockParam[] {
+  return typeof content === "string" ? content : apiBlocks(content);
+}
+
+function apiBlocks(content: ContentBlock[]): Anthropic.ContentBlockParam[] {
+  return content.map((block) => (block.type === "tool_result" ? toAnthropicToolResult(block) : block));
+}
+
 /** The message with a cache marker on its final block. An empty string has no block to mark. */
 function markLast(msg: ChatMessage): Anthropic.MessageParam {
   if (typeof msg.content === "string") {
     if (msg.content === "") return { role: msg.role, content: msg.content };
     return { role: msg.role, content: [{ type: "text", text: msg.content, cache_control: EPHEMERAL }] };
   }
-  const blocks = msg.content.map((block, i) =>
-    i === msg.content.length - 1 ? { ...block, cache_control: EPHEMERAL } : block,
+  const blocks = apiBlocks(msg.content).map((block, i, all) =>
+    i === all.length - 1 ? { ...block, cache_control: EPHEMERAL } : block,
   );
   return { role: msg.role, content: blocks };
 }

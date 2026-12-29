@@ -4,6 +4,7 @@ import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { channelIdSchema, tsSchema } from "../utils/schemas.js";
 import { UNTRUSTED_NOTICE } from "../utils/render.js";
+import { renderFiles } from "../utils/file-render.js";
 import { authorLabel, formatTs, slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
@@ -68,7 +69,7 @@ export function createGetMessageTool(client: SlackClient): Tool<z.infer<typeof p
           `Sent: ${formatTs(msg.ts)}${editedLine}${threadLine}`,
           permalink ? `URL: ${permalink}` : null,
           "",
-          truncate(msg.text || "(no text content)", MAX_BODY),
+          truncate(msg.text || "(no text content)", MAX_BODY) + renderFiles(msg.files),
         ].filter((l): l is string => l !== null);
         return { content: lines.join("\n") };
       } catch (error) {
