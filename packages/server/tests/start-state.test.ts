@@ -26,6 +26,8 @@ describe("readStartState", () => {
       sessions: "/state/sessions",
       claude_code_sessions: "/state/claude-code-sessions.json",
       claude_config: "/state/claude",
+      codex_home: "/state/codex",
+      gemini_cli_home: "/state/gemini-cli",
       interrupts: "/state/interrupts",
       checkpoints: "/state/checkpoints",
     });
