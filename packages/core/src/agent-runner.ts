@@ -24,6 +24,7 @@ import type {
   TuttiHooks,
   VoiceContext,
 } from "@tuttiai/types";
+import { toToolEndResult } from "@tuttiai/types";
 import type { Checkpoint, CheckpointStore } from "./checkpoint/index.js";
 import type { EventBus } from "./event-bus.js";
 import { SecretsManager } from "./secrets.js";
@@ -39,6 +40,8 @@ import type { TokenBudget } from "./token-budget.js";
 import type { SemanticMemoryStore } from "./memory/semantic.js";
 import type { AgentRunOptions, UserMemoryStore } from "./memory/user/types.js";
 import type { UserModelStore } from "./memory/user-model.js";
+import { requestForEvent } from "./context/media.js";
+import { checkResultMedia } from "./runner/result-media.js";
 import { RunnerMemoryRegistry } from "./runner/memory-registry.js";
 import { injectMemories } from "./runner/memory-prompt.js";
 import {
@@ -950,7 +953,7 @@ export class AgentRunner {
           this.events.emit({
             type: "llm:request",
             agent_name: agent.name,
-            request,
+            request: requestForEvent(request),
           });
         }
 
@@ -1802,13 +1805,15 @@ export class AgentRunner {
           result = { ...result, content: SecretsManager.redact(result.content) };
         }
 
-        logger.debug({ tool: block.name, result: result.content }, "Tool completed");
+        result = checkResultMedia(result);
+
+        logger.debug({ tool: block.name, result: result.content, media: result.media?.length ?? 0 }, "Tool completed");
 
         this.events.emit({
           type: "tool:end",
           agent_name: context.agent_name,
           tool_name: block.name,
-          result,
+          result: toToolEndResult(result),
         });
 
         // Scan for prompt injection and wrap content
@@ -1832,6 +1837,7 @@ export class AgentRunner {
           tool_use_id: block.id,
           content: PromptGuard.wrap(block.name, result.content),
           is_error: result.is_error,
+          ...(result.media !== undefined && { media: result.media }),
         };
       } catch (error) {
         // Approval denials are intentional, operator-driven signals to

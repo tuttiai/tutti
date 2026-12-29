@@ -1,7 +1,7 @@
 /** Event types for the observability EventBus. */
 
 import type { ChatRequest, ChatResponse, TokenUsage } from "./llm.js";
-import type { ToolResult } from "./voice.js";
+import type { ToolEndResult } from "./media.js";
 
 export type TuttiEvent =
   | { type: "agent:start"; agent_name: string; session_id: string }
@@ -9,7 +9,7 @@ export type TuttiEvent =
   | { type: "llm:request"; agent_name: string; request: ChatRequest }
   | { type: "llm:response"; agent_name: string; response: ChatResponse }
   | { type: "tool:start"; agent_name: string; tool_name: string; input: unknown }
-  | { type: "tool:end"; agent_name: string; tool_name: string; result: ToolResult }
+  | { type: "tool:end"; agent_name: string; tool_name: string; result: ToolEndResult }
   | { type: "tool:error"; agent_name: string; tool_name: string; error: Error }
   | { type: "turn:start"; agent_name: string; session_id: string; turn: number }
   /**

@@ -11,6 +11,7 @@ import { InMemoryIdentityStore, identityKey } from "./identity-store.js";
 import { TokenBucketRateLimit, DEFAULT_RATE_LIMIT } from "./rate-limit.js";
 import { PerKeySerialQueue } from "./per-chat-queue.js";
 import { MessageDedupe } from "./message-dedupe.js";
+import { guardInboundText } from "./inbound-guard.js";
 
 const log = createLogger("inbox");
 
@@ -182,7 +183,11 @@ export class TuttiInbox {
     try {
       const key = identityKey(msg.platform, msg.platform_user_id);
       sessionId = (await this.identityStore.resolve(key)) ?? undefined;
-      const result = await this.runtime.run(this.config.agent, msg.text, sessionId);
+      const result = await this.runtime.run(
+        this.config.agent,
+        guardInboundText(msg),
+        sessionId,
+      );
       if (!sessionId) {
         await this.identityStore.bind(key, result.session_id);
       }

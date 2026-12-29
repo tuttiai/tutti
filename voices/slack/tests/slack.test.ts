@@ -61,6 +61,7 @@ interface MockClient extends SlackClientLike {
   reactions: { add: ReturnType<typeof vi.fn> };
   conversations: {
     history: ReturnType<typeof vi.fn>;
+    replies: ReturnType<typeof vi.fn>;
     list: ReturnType<typeof vi.fn>;
     info: ReturnType<typeof vi.fn>;
     open: ReturnType<typeof vi.fn>;
@@ -86,6 +87,7 @@ function makeMockClient(): MockClient {
     reactions: { add: vi.fn(async () => ({ ok: true })) },
     conversations: {
       history: vi.fn(async () => ({ ok: true, messages: [] })),
+      replies: vi.fn(async () => ({ ok: true, messages: [] })),
       list: vi.fn(async () => ({ ok: true, channels: [] })),
       info: vi.fn(async () => ({ ok: true, channel: undefined })),
       open: vi.fn(async () => ({ ok: true, channel: { id: "D1" } })),
@@ -126,17 +128,19 @@ function slackErr(code: string, status?: number): Error {
 // ---------------------------------------------------------------------------
 
 describe("SlackVoice", () => {
-  it("exposes 11 tools and required_permissions=['network']", () => {
+  it("exposes 13 tools and required_permissions=['network']", () => {
     const voice = new SlackVoice({ token: "xoxb-fake", clientFactory: () => makeMockClient() });
     expect(voice.name).toBe("slack");
     expect(voice.required_permissions).toEqual(["network"]);
-    expect(voice.tools).toHaveLength(11);
+    expect(voice.tools).toHaveLength(13);
     const names = voice.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         "add_reaction",
         "delete_message",
+        "get_file",
         "get_message",
+        "get_thread",
         "get_workspace_info",
         "list_channels",
         "list_members",

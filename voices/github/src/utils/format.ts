@@ -24,6 +24,52 @@ export function capBody(body: string): string {
   return `${body.slice(0, MAX_BODY_CHARS)}\n\n[Description cut at ${formatNumber(MAX_BODY_CHARS)} of ${formatNumber(body.length)} characters. Open the URL above for the rest.]`;
 }
 
+/**
+ * Trim a comment or review body to a length, and say so in the text when it was cut.
+ *
+ * @param text - The body as GitHub returned it.
+ * @param max - Longest text kept, in characters.
+ * @returns The text, or its first `max` characters followed by a notice naming its full length.
+ */
+export function trimText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max)}… [cut at ${formatNumber(max)} of ${formatNumber(text.length)} characters]`;
+}
+
+/**
+ * The `type` of each error in a GraphQL error response, such as `NOT_FOUND` or `FORBIDDEN`.
+ * GitHub returns these with HTTP 200, so they carry no status.
+ *
+ * @param error - Anything caught from an `octokit.graphql` call.
+ * @returns The types, or an empty array for any other failure.
+ */
+export function graphqlErrorTypes(error: unknown): string[] {
+  if (typeof error !== "object" || error === null || !("errors" in error) || !Array.isArray(error.errors)) return [];
+  return error.errors.flatMap((e: unknown) =>
+    typeof e === "object" && e !== null && "type" in e && typeof e.type === "string" ? [e.type] : [],
+  );
+}
+
+// The same three signs describeForbidden tells apart, folded into one answer.
+function isRateLimit(error: Error): boolean {
+  const headers = errorHeaders(error);
+  const retryAfter = Number(headers["retry-after"]);
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return true;
+  return headers["x-ratelimit-remaining"] === "0" || /rate limit|abuse/i.test(error.message);
+}
+
+/**
+ * Whether GitHub refused the token permission, as opposed to a rate limit or any other failure:
+ * a GraphQL error of type `FORBIDDEN`, or a REST 403 that is not a rate limit.
+ *
+ * @param error - Anything caught from an Octokit call.
+ * @returns True for a permission refusal.
+ */
+export function isPermissionDenied(error: unknown): boolean {
+  if (graphqlErrorTypes(error).includes("FORBIDDEN")) return true;
+  return error instanceof Error && httpStatus(error) === 403 && !isRateLimit(error);
+}
+
 /** The response headers carried by an Octokit error, lower-cased by the HTTP layer. */
 function errorHeaders(error: unknown): Record<string, unknown> {
   if (typeof error !== "object" || error === null || !("response" in error)) return {};

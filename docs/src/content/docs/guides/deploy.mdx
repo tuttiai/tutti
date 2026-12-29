@@ -186,6 +186,7 @@ When you self-host, Tutti keeps sessions, approvals, memory and traces in the st
 | Spans | `OTLPExporter`, `JsonFileExporter` (`@tuttiai/telemetry`) | `TUTTI_OTLP_ENDPOINT` or `TUTTI_TRACE_FILE` | no exporter installed |
 | Logs | pino logger (`@tuttiai/core`) | `TUTTI_LOG_LEVEL` | the process's standard output |
 | Claude Code provider state | `claude-code-sessions.json` and `claude/` under `TUTTI_STATE_DIR` (server image) | `TUTTI_STATE_DIR`, `CLAUDE_CONFIG_DIR` | the CLI's own config directory, `~/.claude` |
+| Codex and Gemini CLI logins | `codex/` and `gemini-cli/` under `TUTTI_STATE_DIR` (server image) | `TUTTI_STATE_DIR`, `CODEX_HOME`, `TUTTI_GEMINI_CLI_HOME` | the CLI's own `~/.codex`, and `~/.tutti/gemini-cli` |
 
 The server image's files under `TUTTI_STATE_DIR`, and what survives a restart, are set out in [Pending approvals and restarts](#pending-approvals-and-restarts). Sessions read `memory.url` or `DATABASE_URL`, while approvals, checkpoints, user memory and the server image read `TUTTI_PG_URL`.
 
