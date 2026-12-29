@@ -4,6 +4,13 @@
 
 ### Added
 
+**`@tuttiai/slack`: read a whole thread with `get_thread`** (`voice/slack`, `docs`). An agent asked to follow up in a Slack thread could not read it: `get_message` and `list_messages` go through `conversations.history`, which never returns thread replies, so a reply's ts came back "not found". The new read-only `get_thread` takes a channel and the parent's ts and calls `conversations.replies`.
+
+- **The parent and its replies, oldest first**, each with its ts, author, time, text and attachment list, and a `[bot]` badge on bot posts, so an agent can tell its own replies from a person's.
+- **A long thread keeps what matters.** The runner cuts long results from the end, which would drop the newest replies. `get_thread` budgets its own text instead: it keeps the parent and as many of the newest replies as fit, and says how many earlier replies it left out. It follows Slack's cursor for up to five pages of 200, lists the parent once even when Slack repeats it on a later page, and says so when a thread is longer.
+- **No new scope.** `conversations.replies` uses the `channels:history` (or `groups:history`) scope the voice already asks for. `SlackClientLike.conversations` gains `replies`, which the real `WebClient` already has; a custom `clientFactory` must now provide it.
+- The README and docs now say that `get_message` reads top-level messages only.
+
 **`@tuttiai/sentry`: investigate Sentry incidents read-only, with output shaped to spend few tokens** (`voice/sentry`, `server`, `docs`; [ADR-0030](https://github.com/tuttiai/knowledge/blob/main/projects/tutti/adr/0030-the-sentry-voice-is-read-only-and-output-shaped.md)). An observability agent needs to read production errors without reading raw events, which run to tens of kilobytes each. The new voice calls Sentry's REST API with one auth token and returns compact text summaries, and adds no dependency beyond `zod`.
 
 - **Six read-only tools.** `search_issues` (one line per issue, at most 25), `get_issue` (a summary, hourly counts, top tag values, then the latest event's exception with in-app frames only, the source line and the last 8 breadcrumbs), `list_issue_events`, `get_event`, `tag_values` and `list_releases`. None writes.

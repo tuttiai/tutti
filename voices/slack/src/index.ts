@@ -11,6 +11,7 @@ import { createDeleteMessageTool } from "./tools/delete-message.js";
 import { createAddReactionTool } from "./tools/add-reaction.js";
 import { createListMessagesTool } from "./tools/list-messages.js";
 import { createGetMessageTool } from "./tools/get-message.js";
+import { createGetThreadTool } from "./tools/get-thread.js";
 import { createListChannelsTool } from "./tools/list-channels.js";
 import { createListMembersTool } from "./tools/list-members.js";
 import { createSendDmTool } from "./tools/send-dm.js";
@@ -32,7 +33,8 @@ export interface SlackVoiceOptions extends SlackClientOptions {
 
 /**
  * Gives agents the ability to read, post and moderate Slack messages,
- * and to read their attachments with `get_file`, via a bot user token (`xoxb-`). Write tools are marked
+ * to read whole threads with `get_thread`, and to read attachments with
+ * `get_file`, via a bot user token (`xoxb-`). Write tools are marked
  * `destructive: true` so HITL-enabled runtimes gate them behind human
  * approval.
  *
@@ -63,6 +65,7 @@ export class SlackVoice implements Voice {
       createAddReactionTool(this.client),
       createListMessagesTool(this.client),
       createGetMessageTool(this.client),
+      createGetThreadTool(this.client),
       createListChannelsTool(this.client),
       createListMembersTool(this.client),
       createSendDmTool(this.client),
