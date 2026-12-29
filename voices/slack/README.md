@@ -46,7 +46,8 @@ That's the only env var. You can also pass `{ token }` directly to the construct
 | `add_reaction` | yes | React with an emoji name (with or without surrounding `:`). |
 | `send_dm` | yes | Open a DM with a user and send a message in one step. |
 | `list_messages` | no | Recent messages in a channel, newest first, with `limit` / `oldest` / `latest`. |
-| `get_message` | no | Full detail on a single message by `channel + ts`. |
+| `get_message` | no | Full detail on a single top-level message by `channel + ts`. Slack's history does not hold thread replies: read those with `get_thread`. |
+| `get_thread` | no | A whole thread by `channel` + the parent's `ts`: the parent and its replies, oldest first, bot posts badged `[bot]`. A long thread keeps the parent and the newest replies and says how many it left out. Uses `channels:history`. |
 | `list_channels` | no | Public (and optionally private) channels with id, name, topic. |
 | `list_members` | no | Workspace members with handle, real name, bot/deleted flags. |
 | `search_messages` | no | Local substring search over the last 200 messages in a channel. |
@@ -55,7 +56,7 @@ That's the only env var. You can also pass `{ token }` directly to the construct
 
 ## Files
 
-`list_messages`, `get_message` and `search_messages` list each message's attachments (file id, name, type, size). Pass an id to `get_file`:
+`list_messages`, `get_message`, `get_thread` and `search_messages` list each message's attachments (file id, name, type, size). Pass an id to `get_file`:
 
 - **Images** (PNG, JPEG, GIF, WebP) and **PDFs** are returned as media the model reads natively. No text extraction and no extra dependency.
 - **Text-like files** (plain text, CSV, JSON, Markdown, Slack snippets and posts, HTML as text) come back as text, cut at 40,000 characters.
