@@ -118,7 +118,7 @@ describe("interrupts list", () => {
     const hostile = "sk-live-PLANTED\u001b]8;;http://evil.test\u0007";
     stubFetch(200, { interrupts: [wire({ status: hostile, [hostile]: hostile })] });
     const err = await expectExit(interruptsListCommand(OPTS), "GET /interrupts/pending");
-    expect(err).toContain("  - interrupts.0.status: invalid_enum_value");
+    expect(err).toContain("  - interrupts.0.status: invalid_value");
     expect(err).not.toMatch(/PLANTED|evil|\u001b\]/);
   });
 });
@@ -134,7 +134,7 @@ describe("interrupts approve|deny", () => {
   it("exits 1 on a malformed approve response, naming the endpoint without the id", async () => {
     stubFetch(200, wire({ requested_at: "yesterday" }));
     const err = await expectExit(interruptsApproveCommand(ID, OPTS), "POST /interrupts/:id/approve");
-    expect(err).toContain("  - requested_at: invalid_string");
+    expect(err).toContain("  - requested_at: invalid_format");
   });
 
   it("exits 1 on a deny response with an over-long reason", async () => {

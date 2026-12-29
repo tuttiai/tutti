@@ -30,7 +30,7 @@ const parameters = z.object({
       "Language tag of the template variant to use (e.g. 'en_US', 'fr', 'pt_BR'). Must match one of the languages the template was approved in.",
     ),
   components: z
-    .array(z.record(z.unknown()))
+    .array(z.record(z.string(), z.unknown()))
     .max(10, "At most 10 components.")
     .refine((c) => JSON.stringify(c).length <= MAX_COMPONENTS_JSON, "components is too large.")
     .optional()

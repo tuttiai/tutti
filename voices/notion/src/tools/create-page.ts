@@ -13,7 +13,7 @@ const parameters = z
     parent_id: notionIdSchema("parent page or database"),
     title: z.string().min(1).max(2_000).describe("The new page's title."),
     properties: z
-      .record(z.record(z.unknown()))
+      .record(z.string(), z.record(z.string(), z.unknown()))
       .optional()
       .describe(
         'Database parents only: property values keyed by property name, in Notion\'s shape, e.g. { "Status": { "status": { "name": "Todo" } } }. The title is set from title.',

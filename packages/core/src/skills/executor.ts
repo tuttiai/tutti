@@ -317,7 +317,7 @@ function toolToDefinition(tool: Tool): ToolDefinition {
   return {
     name: tool.name,
     description: tool.description,
-    input_schema: toolInputSchema(tool.parameters),
+    input_schema: toolInputSchema(tool.parameters, tool.name),
   };
 }
 

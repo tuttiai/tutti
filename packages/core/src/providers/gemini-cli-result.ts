@@ -18,7 +18,7 @@ const TokensSchema = z.object({
 const OutputSchema = z.object({
   session_id: z.string().optional(),
   response: z.string().optional(),
-  stats: z.object({ models: z.record(z.object({ tokens: TokensSchema.optional() })) }).optional(),
+  stats: z.object({ models: z.record(z.string(), z.object({ tokens: TokensSchema.optional() })) }).optional(),
   error: z.object({ type: z.string().optional(), message: z.string().default(""), code: z.union([z.number(), z.string()]).optional() }).optional(),
 });
 

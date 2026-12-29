@@ -23,7 +23,7 @@ export interface LinearCall {
 
 /** The one method every tool calls through. */
 export interface LinearClient {
-  graphql<T>(call: LinearCall, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<LinearResult<T>>;
+  graphql<T>(call: LinearCall, schema: z.ZodType<T, unknown>): Promise<LinearResult<T>>;
 }
 
 /** Options for {@link createLinearClient}. */
@@ -92,7 +92,7 @@ export function createLinearClient(options: LinearClientOptions = {}): LinearCli
   const fetchImpl = options.fetch ?? fetch;
 
   return {
-    async graphql<T>(call: LinearCall, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<LinearResult<T>> {
+    async graphql<T>(call: LinearCall, schema: z.ZodType<T, unknown>): Promise<LinearResult<T>> {
       if (key === undefined || key.length === 0) return { ok: false, message: MISSING_KEY_MESSAGE };
       let response: Response;
       try {

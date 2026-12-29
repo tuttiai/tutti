@@ -12,7 +12,7 @@
  * shipped reference implementation is `InMemorySkillStore`.
  */
 
-import type { ZodTypeAny } from "zod";
+import type { ZodType } from "zod";
 
 /**
  * A single tool invocation inside a {@link Trajectory}. The store does not
@@ -71,14 +71,14 @@ export interface Trajectory {
  * effectful and have no useful return value.
  *
  * Persisting a `SkillSignature` to disk requires converting both schemas to
- * a serialisable form (e.g. `zod-to-json-schema`); the in-memory store keeps
+ * a serialisable form (e.g. `z.toJSONSchema`); the in-memory store keeps
  * the Zod refs as-is.
  */
 export interface SkillSignature {
   /** Schema validating the skill's input. */
-  input: ZodTypeAny;
+  input: ZodType;
   /** Schema validating the skill's output. Omit for effectful skills. */
-  output?: ZodTypeAny;
+  output?: ZodType;
 }
 
 /**

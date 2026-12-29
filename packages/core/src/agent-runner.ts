@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import type {
   AgentConfig,
   AgentResult,
@@ -32,7 +31,7 @@ import { answerUnrunToolCalls, askForFinalAnswer, stoppedMidWork } from "./final
 import { abortable, abortError, raceAbort, throwIfAborted, withSignal } from "./run-abort.js";
 import { isRetryableProviderError, MAX_RETRY_AFTER_SECONDS } from "./providers/provider-errors.js";
 import { scopeFor, toolCallScope } from "./delegation/tool-call-scope.js";
-import { toolInputSchema } from "./tool-schema.js";
+import { modelJsonSchema, toolInputSchema } from "./tool-schema.js";
 import { callContext } from "./tool-call-context.js";
 import { PromptGuard } from "./prompt-guard.js";
 import { warnOnToolCollisions } from "./tool-collisions.js";
@@ -838,8 +837,7 @@ export class AgentRunner {
       // an outputSchema is configured so the LLM knows the expected format.
       let baseSystemPrompt = agent.system_prompt;
       if (agent.outputSchema) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Zod generic variance
-        const outputJsonSchema = zodToJsonSchema(agent.outputSchema, { target: "openApi3" });
+        const outputJsonSchema = modelJsonSchema(agent.outputSchema, `Agent "${agent.name}"'s outputSchema`);
         baseSystemPrompt +=
           "\n\nYou must respond with a valid JSON object matching this schema: " +
           JSON.stringify(outputJsonSchema) +
@@ -1876,7 +1874,7 @@ function toolToDefinition(tool: Tool): ToolDefinition {
   return {
     name: tool.name,
     description: tool.description,
-    input_schema: toolInputSchema(tool.parameters),
+    input_schema: toolInputSchema(tool.parameters, tool.name),
   };
 }
 

@@ -41,7 +41,7 @@ interface OptionSchema<T> {
     | { success: true; data: T }
     | {
         success: false;
-        error: { issues: readonly { path: readonly (string | number)[]; code: string }[] };
+        error: { issues: readonly { path: readonly PropertyKey[]; code: string }[] };
       };
 }
 
@@ -59,7 +59,7 @@ export function fromSchema<T>(schema: OptionSchema<T>, construct: (options: T) =
       // Path and code only: a message can quote the received value, and the
       // value may be a token.
       const issues = parsed.error.issues.map((issue) => ({
-        path: issue.path.length === 0 ? "(options)" : issue.path.join("."),
+        path: issue.path.length === 0 ? "(options)" : issue.path.map(String).join("."),
         code: issue.code,
       }));
       return { ok: false, issues };

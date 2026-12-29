@@ -3,7 +3,7 @@ import { z } from "zod";
 const NamedSchema = z.object({ name: z.string() });
 const StateSchema = z.object({ name: z.string(), type: z.string() });
 const LabelsSchema = z.object({ nodes: z.array(NamedSchema) });
-const nodes = <T extends z.ZodTypeAny>(item: T): z.ZodObject<{ nodes: z.ZodArray<T> }> => z.object({ nodes: z.array(item) });
+const nodes = <T extends z.ZodType>(item: T): z.ZodObject<{ nodes: z.ZodArray<T> }> => z.object({ nodes: z.array(item) });
 
 /** An issue as the search and list queries answer it. */
 export const IssueCardSchema = z.object({

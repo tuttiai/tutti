@@ -10,13 +10,12 @@ import { runDelegate, type DelegateDeps } from "./run-delegate.js";
  * @returns The Zod schema the tool validates its input with.
  */
 export function delegateParameters(delegateIds: string[]): z.ZodObject<{
-  agent_id: z.ZodEnum<[string, ...string[]]>;
+  agent_id: z.ZodEnum<Record<string, string>>;
   task: z.ZodString;
 }> {
   return z.object({
     agent_id: z
-      // Safe: every caller has checked that delegateIds is not empty.
-      .enum(delegateIds as [string, ...string[]])
+      .enum(delegateIds)
       .describe("Which specialist agent to delegate to"),
     task: z
       .string()

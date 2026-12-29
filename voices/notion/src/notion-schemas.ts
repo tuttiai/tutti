@@ -26,7 +26,7 @@ export const PageSchema = z
     created_time: z.string().optional(),
     last_edited_time: z.string().optional(),
     parent: z.unknown().optional(),
-    properties: z.record(PropertyValueSchema),
+    properties: z.record(z.string(), PropertyValueSchema),
   })
   .passthrough();
 
@@ -41,7 +41,7 @@ export const DatabaseSchema = z
     url: z.string().optional(),
     last_edited_time: z.string().optional(),
     title: z.array(RichTextSchema).optional(),
-    properties: z.record(PropertyValueSchema),
+    properties: z.record(z.string(), PropertyValueSchema),
   })
   .passthrough();
 
@@ -57,7 +57,7 @@ export const BlockSchema = z
 export type Block = z.infer<typeof BlockSchema>;
 
 /** A page of a paginated list. */
-function listOf<T extends z.ZodTypeAny>(item: T): z.ZodObject<{
+function listOf<T extends z.ZodType>(item: T): z.ZodObject<{
   results: z.ZodArray<T>;
   has_more: z.ZodBoolean;
   next_cursor: z.ZodNullable<z.ZodString>;
