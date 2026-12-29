@@ -651,6 +651,17 @@ describe("parsedToEmailMessage", () => {
   it("returns null when messageId is missing", () => {
     expect(parsedToEmailMessage(1, { from: { value: [{ address: "a@b.c" }] } }, false)).toBeNull();
   });
+
+  it("drops mail from its own mailbox when that is configured as `Name <address>`", () => {
+    const parsed = { from: { value: [{ address: "bot@x.com" }] }, messageId: "<x@y>" };
+    expect(parsedToEmailMessage(1, parsed, false, ["Bot <BOT@x.com>"])).toBeNull();
+  });
+
+  it("reads a self address made of a long run of `<` in linear time", () => {
+    // `/<([^>]+)>/` rescanned the rest of this string from every `<`, which is quadratic.
+    const parsed = { from: { value: [{ address: "a@b.c" }] }, messageId: "<x@y>" };
+    expect(parsedToEmailMessage(1, parsed, false, ["<=".repeat(50_000)])).not.toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
