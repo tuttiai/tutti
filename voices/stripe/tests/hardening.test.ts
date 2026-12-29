@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { Tool, ToolContext } from "@tuttiai/types";
 import { StripeVoice } from "../src/index.js";
-import type { StripeClientLike } from "../src/client.js";
 import { formatAmount, stripeErrorMessage } from "../src/utils/format.js";
 
 const ctx: ToolContext = { session_id: "test", agent_name: "test" };
@@ -37,7 +36,7 @@ function setup(): {
   // The mock only stubs the endpoints, so it satisfies the narrow client surface structurally.
   const voice = new StripeVoice({
     api_key: "sk_test_fake",
-    clientFactory: () => mock as unknown as StripeClientLike,
+    clientFactory: () => mock,
   });
   return { mock, tools: new Map(voice.tools.map((t) => [t.name, t])) };
 }

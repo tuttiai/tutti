@@ -15,7 +15,6 @@ import { mapProviderError } from "./provider-errors.js";
 import { MEDIA_LIMITS } from "./media-limits.js";
 import { toolResultMessages } from "./openai-media.js";
 import { toOpenAIUsage } from "./openai-usage.js";
-import type { OpenAIStyleUsage } from "./openai-usage.js";
 import { appendToolArgs, parseToolArgs } from "./tool-args.js";
 
 /**
@@ -193,7 +192,7 @@ export class OpenRouterProvider implements LLMProvider {
       content,
       stop_reason,
       // `cost` is OpenRouter's extension on the OpenAI usage block.
-      usage: toOpenAIUsage(response.usage as OpenAIStyleUsage | undefined),
+      usage: toOpenAIUsage(response.usage),
     };
   }
 
@@ -244,7 +243,7 @@ export class OpenRouterProvider implements LLMProvider {
         const inBand = inBandError(chunk);
         if (inBand) throw inBand;
         // The usage block may ride on the last choice chunk or follow alone.
-        if (chunk.usage) usage = toOpenAIUsage(chunk.usage as OpenAIStyleUsage);
+        if (chunk.usage) usage = toOpenAIUsage(chunk.usage);
         const choice = chunk.choices[0];
         if (!choice) continue;
 

@@ -65,5 +65,5 @@ export function defaultSmtpFactory(options: SmtpConnectOptions): SmtpTransporter
     port: options.port,
     secure: options.secure ?? options.port === 465,
     auth: { user: options.user, pass: options.pass },
-  }) as unknown as SmtpTransporterLike;
+  });
 }

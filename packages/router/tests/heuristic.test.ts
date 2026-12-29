@@ -23,9 +23,7 @@ function userReq(text: string, tools?: ToolDefinition[]): ChatRequest {
 
 /** Build a fake tool definition. The optional `destructive` flag is read by the heuristic via a structural cast. */
 function tool(name: string, destructive = false): ToolDefinition {
-  return { name, description: name, input_schema: {}, ...(destructive ? { destructive } : {}) } as ToolDefinition & {
-    destructive?: boolean;
-  };
+  return { name, description: name, input_schema: {}, ...(destructive ? { destructive } : {}) };
 }
 
 describe("HeuristicClassifier", () => {

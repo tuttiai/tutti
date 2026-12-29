@@ -37,10 +37,10 @@ beforeEach(() => {
   process.stderr.write = ((chunk: string | Uint8Array): boolean => {
     written += String(chunk);
     return true;
-  }) as typeof process.stderr.write;
+  });
   process.exit = ((code?: number) => {
     throw new Error("exit:" + String(code));
-  }) as typeof process.exit;
+  });
 });
 
 afterEach(() => {

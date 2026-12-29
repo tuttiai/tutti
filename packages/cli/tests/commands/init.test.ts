@@ -132,7 +132,7 @@ describe("initCommand", () => {
     process.exit = ((code?: number) => {
       exitCode = code;
       throw new Error("process.exit called");
-    }) as never;
+    });
 
     await expect(initCommand("existing-dir", "minimal")).rejects.toThrow(
       "process.exit called",
@@ -157,7 +157,7 @@ describe("initCommand", () => {
       process.cwd = () => cwd;
       process.exit = ((code?: number) => {
         throw new Error("exit:" + String(code));
-      }) as typeof process.exit;
+      });
 
       await expect(initCommand(name, "minimal")).rejects.toThrow("exit:1");
 

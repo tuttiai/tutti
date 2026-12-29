@@ -25,6 +25,12 @@ export default tseslint.config(
       parserOptions: {
         projectService: true,
         tsconfigRootDir: import.meta.dirname,
+        // From typescript-eslint 8.72.1 a one-off run (the CLI, CI) builds a
+        // separate Program per tsconfig, each with its own copy of every
+        // declaration file. Across this repo's packages that took lint from
+        // 4 GB of heap to 8.5 GB, past Node's default limit. Keeping the
+        // project service's shared registry holds it where it was.
+        disallowAutomaticSingleRunInference: true,
       },
     },
   },

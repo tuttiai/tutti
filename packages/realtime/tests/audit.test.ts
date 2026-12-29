@@ -74,7 +74,7 @@ describe("runCall after the session has closed", () => {
       { call_id: "c1", name: "slow", arguments: { text: "x" } },
       {
         client,
-        toolMap: new Map([["slow", tool as unknown as Tool]]), // test-only widening of the generic
+        toolMap: new Map([["slow", tool]]),
         config: agent,
         events: new EventBus(),
         session_id: "s",

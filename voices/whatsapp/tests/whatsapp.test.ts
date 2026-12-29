@@ -28,8 +28,8 @@ function makeFetchOk(body: unknown): FetchLike {
       statusText: "OK",
       json: async () => body,
       text: async () => JSON.stringify(body),
-    }) as Awaited<ReturnType<FetchLike>>,
-  ) as unknown as FetchLike;
+    }),
+  );
 }
 
 function makeFetchError(status: number, body: unknown): FetchLike {
@@ -40,8 +40,8 @@ function makeFetchError(status: number, body: unknown): FetchLike {
       statusText: "Error",
       json: async () => body,
       text: async () => JSON.stringify(body),
-    }) as Awaited<ReturnType<FetchLike>>,
-  ) as unknown as FetchLike;
+    }),
+  );
 }
 
 function signBody(body: string, secret: string): string {
@@ -605,7 +605,7 @@ describe("tools", () => {
         statusText: "OK",
         json: async () => makeSendOkResponse("wamid.TOOL"),
         text: async () => "",
-      }) as Awaited<ReturnType<FetchLike>>,
+      }),
     ) as unknown as FetchLike;
     const client = createWhatsAppClient({ phoneNumberId: "PNID-T", fetchFn });
     return { client, fetchFn };

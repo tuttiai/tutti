@@ -113,7 +113,7 @@ function makeMockClient(): MockClient {
     users: { fetch: vi.fn() },
     destroy: vi.fn(async () => undefined),
     login: vi.fn(async () => "token"),
-    on: on as unknown as MockClient["on"],
+    on,
     emitMessage: async (msg: DiscordMessageLike) => {
       if (!messageHandler) throw new Error("no messageCreate handler registered");
       await messageHandler(msg);
@@ -124,7 +124,7 @@ function makeMockClient(): MockClient {
 function readyClient(
   overrides?: Partial<MockClient>,
 ): { client: DiscordClient; mock: MockClient; wrapper: DiscordClientWrapper } {
-  const mock = { ...makeMockClient(), ...overrides } as MockClient;
+  const mock = { ...makeMockClient(), ...overrides };
   const wrapper = new DiscordClientWrapper("fake-token", () => mock);
   return { client: { kind: "ready", wrapper }, mock, wrapper };
 }
@@ -336,7 +336,7 @@ function makeBotMessage(
     delete: vi.fn(),
     react: vi.fn(),
     ...(overrides.url !== undefined ? { url: overrides.url } : {}),
-  } as DiscordMessageLike;
+  };
 }
 
 describe("DiscordClientWrapper.subscribeMessage", () => {

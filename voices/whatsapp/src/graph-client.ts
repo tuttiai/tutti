@@ -100,9 +100,7 @@ export class GraphClient {
   constructor(private readonly options: GraphClientOptions) {
     const v = options.graphApiVersion ?? "v21.0";
     this.base = `https://graph.facebook.com/${v}`;
-    // Cast through unknown — globalThis.fetch's full Response type is
-    // wider than we narrow; we only touch ok/status/statusText/json/text.
-    this.fetchFn = (options.fetchFn ?? (globalThis.fetch as unknown as FetchLike));
+    this.fetchFn = options.fetchFn ?? globalThis.fetch;
   }
 
   /** Send a free-form text message. Only valid within the 24h window. */

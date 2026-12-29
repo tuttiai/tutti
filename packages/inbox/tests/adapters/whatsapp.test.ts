@@ -18,8 +18,8 @@ function makeFetchOk(body: unknown = {}): FetchLike {
       statusText: "OK",
       json: async () => body,
       text: async () => JSON.stringify(body),
-    }) as Awaited<ReturnType<FetchLike>>,
-  ) as unknown as FetchLike;
+    }),
+  );
 }
 
 function signBody(body: string, secret: string): string {
@@ -141,7 +141,7 @@ describe("WhatsAppInboxAdapter", () => {
         statusText: "OK",
         json: async () => ({ messages: [{ id: "wamid.OUT" }] }),
         text: async () => "",
-      }) as Awaited<ReturnType<FetchLike>>,
+      }),
     ) as unknown as FetchLike;
     const adapter = new WhatsAppInboxAdapter({
       phoneNumberId: "PNID-S",

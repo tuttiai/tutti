@@ -65,10 +65,10 @@ function makeMockImap(): MockImap {
   return {
     connect: vi.fn(async () => undefined),
     mailboxOpen: vi.fn(async () => ({ path: "INBOX" })),
-    fetch: fetch as unknown as MockImap["fetch"],
+    fetch,
     messageFlagsAdd: vi.fn(async () => undefined),
     logout: vi.fn(async () => undefined),
-    on: on as unknown as MockImap["on"],
+    on,
     emitExists: async () => {
       if (!existsListener) throw new Error("no exists listener");
       await existsListener();
@@ -96,7 +96,7 @@ function makeMockSmtp(): MockSmtp {
 }
 
 function makeParser(parsed: Partial<ParsedMailLike>): ParseFn {
-  return async () => ({ ...parsed }) as ParsedMailLike;
+  return async () => ({ ...parsed });
 }
 
 function makeImapMessage(uid: number, source: string, size?: number): ImapMessage {
@@ -196,7 +196,7 @@ describe("EmailClientWrapper", () => {
         ...baseConn,
         imapFactory: () => imap,
         smtpFactory: () => makeMockSmtp(),
-        parser: parser as ParseFn,
+        parser,
         maxBodyChars: 100,
       });
       const handler = vi.fn();
@@ -1152,7 +1152,7 @@ describe("list_inbox error branches", () => {
     // Bypass Zod's z.string().datetime() guard so we exercise the
     // wrapper-level Date guard. Cast through unknown for the same reason.
     const result = await list.execute(
-      { since: "not-a-date" } as unknown as { since?: string },
+      { since: "not-a-date" },
       ctx,
     );
     expect(result.is_error).toBe(true);

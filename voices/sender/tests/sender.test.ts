@@ -419,7 +419,7 @@ describe("error paths", () => {
     const { voice } = setup(() => jsonResponse(200, {}));
     const t = voice.tools.find((x) => x.name === "list_groups");
     // Bypass the schema so input is not an object: the tool must still not throw.
-    const res = await t?.execute(null as never, ctx);
+    const res = await t?.execute(null, ctx);
     expect(res?.is_error).toBe(true);
     expect(res?.content).not.toContain(KEY);
   });

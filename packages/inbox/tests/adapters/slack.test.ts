@@ -63,7 +63,7 @@ function makeMockSocket(): MockSocket {
       (event: "slack_event", l: (env: SlackEventEnvelope) => void | Promise<void>) => {
         if (event === "slack_event") listener = l;
       },
-    ) as unknown as MockSocket["on"],
+    ),
     start: vi.fn(async () => undefined),
     disconnect: vi.fn(async () => undefined),
     emit: async (env) => {
@@ -79,7 +79,7 @@ function makeEnvelope(event: Partial<SlackEventLike>): SlackEventEnvelope {
     body: {
       type: "events_api",
       team_id: "T1",
-      event: { type: "message", ts: "1700000000.001", ...event } as SlackEventLike,
+      event: { type: "message", ts: "1700000000.001", ...event },
     },
     ack: vi.fn(async () => undefined),
   };

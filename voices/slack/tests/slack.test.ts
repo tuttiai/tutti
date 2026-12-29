@@ -103,7 +103,7 @@ function makeMockClient(): MockClient {
 function readyClient(
   overrides?: Partial<MockClient>,
 ): { client: SlackClient; mock: MockClient; wrapper: SlackClientWrapper } {
-  const mock = { ...makeMockClient(), ...overrides } as MockClient;
+  const mock = { ...makeMockClient(), ...overrides };
   const wrapper = new SlackClientWrapper("xoxb-fake", () => mock);
   return { client: { kind: "ready", wrapper }, mock, wrapper };
 }
@@ -320,7 +320,7 @@ function makeEnvelope(event: Partial<SlackEventLike>): SlackEventEnvelope {
     body: {
       type: "events_api",
       team_id: "T1",
-      event: { type: "message", ts: "1700000000.001", ...event } as SlackEventLike,
+      event: { type: "message", ts: "1700000000.001", ...event },
     },
     ack: vi.fn(async () => undefined),
   };

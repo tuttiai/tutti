@@ -20,7 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "glob": "11.1.0",
+    "glob": "14.0.9",
     "zod": "3.25.76"
   },
   "peerDependencies": {

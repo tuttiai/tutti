@@ -125,7 +125,7 @@ function makeTelegramBot(): MockTelegramBot {
     },
     on: vi.fn((_e: "text", h: (c: TelegramTextContextLike) => void | Promise<void>) => {
       handler = h;
-    }) as unknown as MockTelegramBot["on"],
+    }),
     launch: vi.fn(async () => {
       await new Promise(() => {});
     }),
@@ -181,7 +181,7 @@ function makeSlackSocket(): MockSlackSocket {
       (e: "slack_event", l: (env: SlackEventEnvelope) => void | Promise<void>) => {
         if (e === "slack_event") listener = l;
       },
-    ) as unknown as MockSlackSocket["on"],
+    ),
     start: vi.fn(async () => undefined),
     disconnect: vi.fn(async () => undefined),
     emit: async (env) => {
@@ -215,7 +215,7 @@ function makeDiscordClient(): { client: MockDiscordClient; channel: MockDiscordC
     name: "general",
     guildId: null,
     send: vi.fn(async () => ({})),
-    messages: { fetch: vi.fn() } as unknown as MockDiscordChannel["messages"],
+    messages: { fetch: vi.fn() },
   };
   let listener: ((m: DiscordMessageLike) => void | Promise<void>) | undefined;
   const client: MockDiscordClient = {
@@ -230,7 +230,7 @@ function makeDiscordClient(): { client: MockDiscordClient; channel: MockDiscordC
       (e: "messageCreate", l: (m: DiscordMessageLike) => void | Promise<void>) => {
         if (e === "messageCreate") listener = l;
       },
-    ) as unknown as MockDiscordClient["on"],
+    ),
     emitMessage: async (msg) => {
       if (!listener) throw new Error("no discord listener");
       await listener(msg);
@@ -257,7 +257,7 @@ function makeDiscordMessage(
     edit: vi.fn(),
     delete: vi.fn(),
     react: vi.fn(),
-  } as DiscordMessageLike;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -527,8 +527,8 @@ describe("multi-platform inbox", () => {
         statusText: "OK",
         json: async () => ({ messages: [{ id: "wamid.MP" }] }),
         text: async () => "",
-      } as Awaited<ReturnType<WhatsAppFetchLike>>;
-    }) as unknown as WhatsAppFetchLike;
+      };
+    });
 
     const tgAdapter = new TelegramInboxAdapter({
       token: "tok-tg-mp",
