@@ -11,6 +11,11 @@
 export { TuttiInbox } from "./inbox.js";
 export { InMemoryIdentityStore, identityKey } from "./identity-store.js";
 export { TokenBucketRateLimit, DEFAULT_RATE_LIMIT } from "./rate-limit.js";
+export {
+  MessageDedupe,
+  DEFAULT_DEDUPE_TTL_MS,
+  DEFAULT_DEDUPE_MAX_ENTRIES,
+} from "./message-dedupe.js";
 export { PerKeySerialQueue } from "./per-chat-queue.js";
 export { TelegramInboxAdapter } from "./adapters/telegram.js";
 export type { TelegramInboxAdapterOptions } from "./adapters/telegram.js";
@@ -30,6 +35,7 @@ export type {
   InboxMessageHandler,
   IdentityStore,
   InboxRateLimitConfig,
+  InboxDedupeConfig,
   TuttiInboxConfig,
   InboxPlatform,
   InboxAdapterConfig,

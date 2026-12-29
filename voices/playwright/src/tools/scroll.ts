@@ -27,7 +27,7 @@ export function createScrollTool(browser: BrowserManager): Tool<z.infer<typeof p
             script = `${target}.scrollBy(0, ${input.amount})`;
             break;
           case "up":
-            script = `${target}.scrollBy(0, -${input.amount})`;
+            script = `${target}.scrollBy(0, -${Math.abs(input.amount)})`;
             break;
           case "top":
             script = `${target}.scrollTo(0, 0)`;

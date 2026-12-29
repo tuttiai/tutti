@@ -13,7 +13,7 @@ function reply(text: string): ChatResponse {
 }
 
 async function* emit(chunks: StreamChunk[]): AsyncGenerator<StreamChunk> {
-  for await (const chunk of chunks) yield chunk;
+  for (const chunk of chunks) yield chunk;
 }
 
 /** Provider stub that records chat and stream requests and can be told to fail. */

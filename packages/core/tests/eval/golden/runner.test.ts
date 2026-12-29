@@ -265,7 +265,6 @@ describe("GoldenRunner.runGoldenCase", () => {
   it("captures agent errors as a [error] prefix in the run output", async () => {
     const provider: LLMProvider = {
       chat: () => Promise.reject(new Error("boom")),
-      // eslint-disable-next-line require-yield -- stream is not exercised but required by the interface
       async *stream(): AsyncGenerator<StreamChunk> {
         throw new Error("boom");
       },

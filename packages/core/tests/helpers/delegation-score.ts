@@ -40,14 +40,10 @@ export function delegationRuntime(
   provider: LLMProvider,
   agents: TestAgent[],
 ): { runtime: TuttiRuntime; events: TuttiEvent[] } {
-  let runtime: TuttiRuntime | undefined;
-  const get = (): TuttiRuntime => {
-    if (!runtime) throw new Error("runtime not built yet");
-    return runtime;
-  };
+  const get = (): TuttiRuntime => runtime;
   const score: ScoreConfig = { provider, agents: {} };
   score.agents = Object.fromEntries(agents.map((a) => [a.id, agentConfig(a, get, score)]));
-  runtime = new TuttiRuntime(score);
+  const runtime = new TuttiRuntime(score);
   const events: TuttiEvent[] = [];
   runtime.events.onAny((e) => events.push(e));
   return { runtime, events };

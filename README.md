@@ -85,10 +85,10 @@ Four pieces shipped in v0.24 that turn Tutti from "great in dev" to "ready in pr
 - **Hard cost budgets** — per-run, daily, and monthly USD ceilings throw `BudgetExceededError`. `model: 'auto'` per-agent sentinel for smart routing. Postgres-backed `RunCostStore` for multi-process deployments. `tutti-ai analyze costs` / `report costs` / `budgets` for visibility.
 
 ```ts
-import { TuttiRuntime, PostgresRunCostStore } from "@tuttiai/core";
+import { TuttiRuntime, PostgresRunCostStore, SecretsManager } from "@tuttiai/core";
 
 const runtime = new TuttiRuntime(score, {
-  runCostStore: new PostgresRunCostStore({ connection_string: process.env.DATABASE_URL! }),
+  runCostStore: new PostgresRunCostStore({ connection_string: SecretsManager.require("DATABASE_URL") }),
 });
 ```
 
@@ -143,6 +143,9 @@ for the latest published version.
 | [`@tuttiai/postgres`](voices/postgres) | 8 Postgres tools (query/execute + schema introspection) |
 | [`@tuttiai/stripe`](voices/stripe) | 27 Stripe tools (customers, payments, subs, invoices, balance) |
 | [`@tuttiai/sender`](voices/sender) | 14 Sender tools (subscribers, groups, campaigns; sending is gated) |
+| [`@tuttiai/linear`](voices/linear) | 9 Linear tools (search, read, create, update issues; comments, uploads, links) |
+| [`@tuttiai/metabase`](voices/metabase) | 6 read-only Metabase tools (databases, tables, saved questions, guarded SQL; personal data masked) |
+| [`@tuttiai/sentry`](voices/sentry) | 6 read-only Sentry tools (issues, events, tag values, releases; compact capped summaries) |
 | [`@tuttiai/notion`](voices/notion) | 8 Notion tools (search, read pages and databases, create, append, update, archive) |
 | [`@tuttiai/twitter`](voices/twitter) | 9 Twitter / X tools (tweets, threads, mentions, timeline) |
 
@@ -263,6 +266,7 @@ const score = defineScore({
         cron: "0 9 * * *",       // 9 AM daily
         input: "Generate the daily status report",
         max_runs: 30,             // auto-disable after 30 runs
+        end_at: "2026-12-31T18:00:00Z", // optional: stop at this time, whichever comes first
       },
     },
   },

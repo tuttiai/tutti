@@ -1,7 +1,8 @@
 import { createRequire } from "node:module";
-import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type {
   Permission,
   Tool,
@@ -10,7 +11,14 @@ import type {
   Voice,
   VoiceContext,
 } from "@tuttiai/types";
+import { jsonSchemaToZod } from "./json-schema.js";
+import { createLogger } from "@tuttiai/core";
+import { errorMessage, redactErrorResult } from "./redact.js";
+import { collectText } from "./result-text.js";
+import { callWithTask } from "./task-call.js";
+import { taskMode } from "./task-support.js";
 
+const logger = createLogger("mcp-voice");
 const require = createRequire(import.meta.url);
 const PKG_VERSION: string = (require("../package.json") as { version: string }).version;
 
@@ -23,11 +31,6 @@ export interface McpVoiceOptions {
   env?: Record<string, string>;
   /** Override the voice name (default: mcp-<server-name>). */
   name?: string;
-}
-
-interface McpTextBlock {
-  type: "text";
-  text: string;
 }
 
 /** Split a command string into [command, ...args]. Does not handle quoted arguments. */
@@ -44,7 +47,7 @@ export class McpVoice implements Voice {
   tools: Tool[] = [];
 
   private client: Client | undefined;
-  private transport: StdioClientTransport | undefined;
+  private transport: Transport | undefined;
   private initialized = false;
 
   constructor(private options: McpVoiceOptions) {
@@ -55,48 +58,64 @@ export class McpVoice implements Voice {
   async setup(_context: VoiceContext): Promise<void> {
     if (this.initialized) return;
 
-    const [command, cmdArgs] = parseCommand(this.options.server);
-
-    this.transport = new StdioClientTransport({
-      command,
-      args: [...cmdArgs, ...(this.options.args ?? [])],
-      env: this.options.env,
-      stderr: "pipe",
-    });
+    this.transport = this.createTransport();
 
     this.client = new Client(
       { name: "tutti", version: PKG_VERSION },
     );
 
-    await this.client.connect(this.transport);
+    try {
+      await this.client.connect(this.transport);
 
-    // Drain stderr so the child process doesn't stall from backpressure.
-    // Errors are non-fatal — the server may log diagnostics we don't need.
-    const stderr = this.transport.stderr;
-    if (stderr) {
-      stderr.on("data", () => { /* discard */ });
+      // Drain stderr so the child process doesn't stall from backpressure.
+      // Errors are non-fatal — the server may log diagnostics we don't need.
+      const stderr = this.transport instanceof StdioClientTransport ? this.transport.stderr : null;
+      if (stderr) {
+        stderr.on("data", () => { /* discard */ });
+      }
+
+      this.tools = await this.discoverTools();
+      this.initialized = true;
+    } catch (err) {
+      // A half-set-up voice would leave the server process running with no
+      // owner, because the runtime does not call teardown for a failed setup.
+      await this.teardown().catch(() => { /* the setup error is the one to report */ });
+      // Rethrown as a fresh error: the original or its cause can carry the server's env.
+      throw new Error(errorMessage(err, this.options.env));
     }
+  }
 
-    this.tools = await this.discoverTools();
-    this.initialized = true;
+  /**
+   * The transport `setup()` connects through: the server's command over stdio.
+   *
+   * @internal Tests override it to connect to an in-memory server.
+   */
+  protected createTransport(): Transport {
+    const [command, cmdArgs] = parseCommand(this.options.server);
+    return new StdioClientTransport({
+      command,
+      args: [...cmdArgs, ...(this.options.args ?? [])],
+      env: this.options.env,
+      stderr: "pipe",
+    });
   }
 
   async teardown(): Promise<void> {
-    if (this.client) {
-      await this.client.close();
-      this.client = undefined;
-    }
+    const client = this.client;
+    this.client = undefined;
     this.transport = undefined;
     this.tools = [];
     this.initialized = false;
+    // State is reset first so a close that throws cannot leave a dead client behind.
+    if (client) await client.close();
   }
 
   private async discoverTools(): Promise<Tool[]> {
     if (!this.client) throw new Error("MCP client not connected");
 
-    const { tools: mcpTools } = await this.client.listTools();
+    const { tools: listed } = await this.client.listTools();
 
-    return mcpTools.map((mcpTool) => {
+    return this.dropDuplicates(listed).map((mcpTool) => {
       const raw = mcpTool.inputSchema;
       const schema = jsonSchemaToZod(
         typeof raw === "object" && raw !== null ? raw : {},
@@ -106,19 +125,42 @@ export class McpVoice implements Voice {
         name: mcpTool.name,
         description: mcpTool.description ?? "",
         parameters: schema,
-        execute: async (input: unknown, _context: ToolContext): Promise<ToolResult> => {
-          try {
-            // Safe: input has been parsed by the Zod schema derived from the MCP tool's inputSchema.
-            return await this.callMcpTool(mcpTool.name, input as Record<string, unknown>);
-          } catch (err) {
-            return {
-              content: err instanceof Error ? err.message : String(err),
-              is_error: true,
-            };
-          }
+        execute: async (input: unknown, context: ToolContext): Promise<ToolResult> => {
+          const result = await this.runTool(mcpTool, input, context);
+          return redactErrorResult(result, this.options.env);
         },
       };
     });
+  }
+
+  /** Keep the first definition of a name the server lists twice, and warn. */
+  private dropDuplicates(mcpTools: McpTool[]): McpTool[] {
+    const seen = new Set<string>();
+    return mcpTools.filter((mcpTool) => {
+      if (!seen.has(mcpTool.name)) {
+        seen.add(mcpTool.name);
+        return true;
+      }
+      logger.warn(
+        { server: this.name, tool: mcpTool.name },
+        `MCP server "${this.name}" lists the tool "${mcpTool.name}" more than once: calls go to the first definition and the later one is ignored.`,
+      );
+      return false;
+    });
+  }
+
+  private async runTool(mcpTool: McpTool, input: unknown, context: ToolContext): Promise<ToolResult> {
+    try {
+      // Safe: input has been parsed by the Zod schema derived from the MCP tool's inputSchema.
+      const args = input as Record<string, unknown>;
+      const mode = taskMode(this.client?.getServerCapabilities(), mcpTool.execution?.taskSupport);
+      if (mode !== "plain") {
+        return await callWithTask(this.client, { server: this.name, name: mcpTool.name, args, mode }, context);
+      }
+      return await this.callMcpTool(mcpTool.name, args);
+    } catch (err) {
+      return { content: err instanceof Error ? err.message : String(err), is_error: true };
+    }
   }
 
   private async callMcpTool(
@@ -134,72 +176,12 @@ export class McpVoice implements Voice {
     const blocks: { type: string; text?: string }[] = Array.isArray(result.content)
       ? (result.content as { type: string; text?: string }[])
       : [];
-    const text = blocks
-      .filter((c): c is McpTextBlock => c.type === "text" && typeof c.text === "string")
-      .map((c) => c.text)
-      .join("\n");
+    const text = collectText(blocks);
 
     return {
       content: text || "(no output)",
       is_error: result.isError === true,
     };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// JSON Schema → Zod converter (covers common MCP tool schemas)
-// ---------------------------------------------------------------------------
-
-function jsonSchemaToZod(schema: Record<string, unknown>): z.ZodTypeAny {
-  const properties = schema.properties as
-    | Record<string, Record<string, unknown>>
-    | undefined;
-  const required = Array.isArray(schema.required)
-    ? schema.required.filter((v): v is string => typeof v === "string")
-    : [];
-
-  if (!properties) {
-    return z.record(z.unknown());
-  }
-
-  const shapeMap = new Map<string, z.ZodTypeAny>();
-  for (const [key, prop] of Object.entries(properties)) {
-    let field: z.ZodTypeAny = convertType(prop);
-    if (typeof prop.description === "string") {
-      field = field.describe(prop.description);
-    }
-    if (!required.includes(key)) {
-      field = field.optional();
-    }
-    shapeMap.set(key, field);
-  }
-
-  return z.object(Object.fromEntries(shapeMap)).passthrough();
-}
-
-function convertType(prop: Record<string, unknown>): z.ZodTypeAny {
-  if (Array.isArray(prop.enum)) {
-    const strings = prop.enum.filter((v): v is string => typeof v === "string");
-    if (strings.length > 0) {
-      return z.enum(strings as [string, ...string[]]);
-    }
-  }
-
-  switch (prop.type) {
-    case "string":
-      return z.string();
-    case "number":
-      return z.number();
-    case "integer":
-      return z.number().int();
-    case "boolean":
-      return z.boolean();
-    case "array":
-      return z.array(z.unknown());
-    case "object":
-      return z.record(z.unknown());
-    default:
-      return z.unknown();
   }
 }
 

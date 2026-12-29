@@ -124,6 +124,7 @@ describe("WhatsAppInboxAdapter", () => {
     expect(im.platform).toBe("whatsapp");
     expect(im.platform_user_id).toBe("14155552671");
     expect(im.platform_chat_id).toBe("14155552671"); // chat = sender on Cloud API
+    expect(im.platform_message_id).toBe("wamid.X");
     expect(im.text).toBe("hello inbox");
     expect(im.timestamp).toBe(1_700_000_000_000);
     expect(im.raw).toBeDefined();

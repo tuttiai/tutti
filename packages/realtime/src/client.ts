@@ -70,6 +70,12 @@ export class RealtimeClient {
     } catch (err) {
       this.state = "closed";
       this.socket = null;
+      // A failed handshake must not leave a half-open upstream connection behind.
+      try {
+        socket.close();
+      } catch {
+        // already closed
+      }
       throw err;
     }
     this.state = "open";
@@ -170,6 +176,10 @@ export class RealtimeClient {
       socket.addEventListener("open", () => resolve());
       socket.addEventListener("error", (ev) =>
         reject(toError(ev, "WebSocket error before open")),
+      );
+      // Without this a socket that closes before opening leaves connect() pending forever.
+      socket.addEventListener("close", () =>
+        reject(new Error("WebSocket closed before open")),
       );
     });
   }

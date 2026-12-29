@@ -17,6 +17,13 @@ export interface InboxMessage {
   platform_chat_id: string;
   /** UTF-8 message text. Empty strings are filtered out by the orchestrator. */
   text: string;
+  /**
+   * Platform-native id of this message (Telegram `message_id`, Slack
+   * `ts`, WhatsApp `wamid`, Discord snowflake, email `Message-ID`).
+   * Optional: an adapter that cannot supply one leaves it unset and the
+   * message is never treated as a duplicate.
+   */
+  platform_message_id?: string;
   /** Unix-millisecond timestamp from the platform. */
   timestamp: number;
   /**
@@ -90,6 +97,15 @@ export type InboxRateLimitConfig =
   | { disabled: true }
   | { messagesPerWindow: number; windowMs: number; burst?: number };
 
+/**
+ * Redelivery dedupe settings. Messages that carry a
+ * {@link InboxMessage.platform_message_id} seen within `ttlMs` are
+ * dropped. Defaults: 10 minutes, 10,000 remembered ids.
+ */
+export type InboxDedupeConfig =
+  | { disabled: true }
+  | { ttlMs?: number; maxEntries?: number };
+
 /** Constructor options for {@link TuttiInbox}. */
 export interface TuttiInboxConfig {
   /** Score-defined agent that processes every inbound message. */
@@ -113,6 +129,12 @@ export interface TuttiInboxConfig {
    * Excess messages are dropped with reason `"queue_full"`.
    */
   maxQueuePerChat?: number;
+  /**
+   * Drop webhook redeliveries of a message already accepted. Keyed by
+   * platform, chat and {@link InboxMessage.platform_message_id}. On by
+   * default; pass `{ disabled: true }` to turn it off.
+   */
+  dedupe?: InboxDedupeConfig;
   /**
    * Optional caller-supplied error sink. Called once per error after
    * the inbox has emitted its `inbox:error` event. Errors thrown by

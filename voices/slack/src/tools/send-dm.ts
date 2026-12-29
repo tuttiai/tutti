@@ -2,10 +2,11 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { userIdSchema } from "../utils/schemas.js";
 import { slackErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  user: z.string().min(1).describe("Slack user ID (e.g. 'U0123ABCD') to DM"),
+  user: userIdSchema.describe("Slack user ID (e.g. 'U0123ABCD') to DM"),
   text: z.string().min(1).max(40000).describe("Message body (Slack mrkdwn supported)"),
 });
 

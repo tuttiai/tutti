@@ -14,7 +14,7 @@ import {
   type InterruptRequest,
   type InterruptStore,
 } from "@tuttiai/core";
-import type { AgentConfig, Tool, ToolResult } from "@tuttiai/types";
+import type { AgentConfig, Tool, ToolEndResult } from "@tuttiai/types";
 
 import { RealtimeClient } from "./client.js";
 import { registerTools, type RealtimeToolBridge } from "./tool-bridge.js";
@@ -28,7 +28,7 @@ export interface RealtimeSessionEvents {
   text: { delta: string };
   transcript: { text: string; role: "user" | "assistant" };
   "tool:call": { tool_name: string; input: unknown };
-  "tool:result": { tool_name: string; result: ToolResult };
+  "tool:result": { tool_name: string; result: ToolEndResult };
   interrupt: { interrupt_id: string; tool_name: string; tool_args: unknown };
   error: { error: Error };
   end: { reason: "response.done" | "close" };

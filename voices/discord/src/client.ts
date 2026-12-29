@@ -72,7 +72,10 @@ export interface DiscordGuildLike {
   iconURL(): string | null;
   channels: { fetch(): Promise<Iterable<[string, DiscordGuildChannelLike | null]>> };
   members: {
-    fetch(options?: { limit?: number }): Promise<Iterable<[string, DiscordGuildMemberLike]>>;
+    fetch(options?: {
+      limit?: number;
+      after?: string;
+    }): Promise<Iterable<[string, DiscordGuildMemberLike]>>;
   };
 }
 
@@ -121,6 +124,9 @@ const DEFAULT_INTENTS = [
   GatewayIntentBits.DirectMessages,
 ];
 
+/** Longest rate-limit wait (ms) the client absorbs before failing the call. */
+const MAX_SILENT_WAIT_MS = 15_000;
+
 function defaultFactory(): DiscordClientLike {
   // The real discord.js Client is structurally compatible with the
   // narrow methods we declare in DiscordClientLike — channels/guilds/users
@@ -128,7 +134,13 @@ function defaultFactory(): DiscordClientLike {
   // matching signatures. The wider Client class has many more members;
   // we cast through `unknown` once at this boundary to avoid leaking
   // that surface into every tool.
-  return new Client({ intents: DEFAULT_INTENTS }) as unknown as DiscordClientLike;
+  // By default discord.js sleeps through a rate limit however long it is.
+  // Waits above the threshold are rejected so the tool can report when to
+  // retry; short waits are still absorbed silently.
+  return new Client({
+    intents: DEFAULT_INTENTS,
+    rest: { rejectOnRateLimit: (data) => data.timeToReset > MAX_SILENT_WAIT_MS },
+  }) as unknown as DiscordClientLike;
 }
 
 /**
@@ -320,7 +332,7 @@ export interface DiscordClientOptions {
  * back as a ToolResult via {@link guardClient}.
  */
 export type DiscordClient =
-  | { kind: "ready"; wrapper: DiscordClientWrapper }
+  | { kind: "ready"; wrapper: DiscordClientWrapper; secrets?: readonly string[] }
   | { kind: "missing"; message: string };
 
 /**
@@ -342,5 +354,6 @@ export function createDiscordClient(options: DiscordClientOptions = {}): Discord
   return {
     kind: "ready",
     wrapper: DiscordClientWrapper.forToken(token, options.clientFactory),
+    secrets: [token],
   };
 }

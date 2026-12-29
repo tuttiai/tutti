@@ -21,7 +21,7 @@ export interface TwitterClientOptions {
  * execute() functions stay non-throwing.
  */
 export type TwitterClient =
-  | { kind: "ready"; api: TwitterApi; can_write: boolean }
+  | { kind: "ready"; api: TwitterApi; can_write: boolean; secrets?: readonly string[] }
   | { kind: "missing"; message: string };
 
 /**
@@ -47,11 +47,12 @@ export function createTwitterClient(options: TwitterClientOptions = {}): Twitter
         accessSecret,
       }),
       can_write: true,
+      secrets: [apiKey, apiSecret, accessToken, accessSecret, ...(bearer ? [bearer] : [])],
     };
   }
 
   if (bearer) {
-    return { kind: "ready", api: new TwitterApi(bearer), can_write: false };
+    return { kind: "ready", api: new TwitterApi(bearer), can_write: false, secrets: [bearer] };
   }
 
   return {

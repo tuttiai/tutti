@@ -43,8 +43,7 @@ class FakeOpenAISocket {
     FakeOpenAISocket.instances.push(this);
     queueMicrotask(() => this.fireOpen());
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  addEventListener(type: keyof MockListeners, listener: (ev: any) => void): void {
+  addEventListener(type: keyof MockListeners, listener: (ev: never) => void): void {
     (this.listeners[type] as Array<(ev: unknown) => void>).push(listener);
   }
   send(data: string): void {
@@ -111,7 +110,7 @@ function nextMessage(ws: WebSocket): Promise<{ type?: string;[key: string]: unkn
     const onMsg = (data: WebSocket.RawData): void => {
       ws.off("message", onMsg);
       ws.off("close", onClose);
-      resolve(JSON.parse(data.toString()));
+      resolve(JSON.parse(Buffer.concat(Array.isArray(data) ? data : [Buffer.from(data)]).toString()));
     };
     const onClose = (code: number, reason: Buffer): void => {
       ws.off("message", onMsg);

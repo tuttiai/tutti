@@ -23,6 +23,16 @@ describe("fetchRegistry", () => {
     warn.mockReset();
   });
 
+  it("gives the registry request a timeout so a stalled connection cannot hang the command", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(registry), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchRegistry();
+
+    const init = fetchMock.mock.calls[0]?.[1] as { signal?: AbortSignal } | undefined;
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("lists @tuttiai/postgres with 8 tools when the registry is unreachable", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
 

@@ -4,7 +4,14 @@ import { z } from "zod";
 import { glob } from "glob";
 import type { Tool } from "@tuttiai/types";
 import { fsErrorMessage } from "../utils/format.js";
+import { looksBinary } from "../utils/binary.js";
 import { PathSanitizer } from "../utils/sanitize.js";
+
+/** Files larger than this are skipped, matching the cap `read_file` applies. */
+const MAX_FILE_BYTES = 10_000_000;
+
+/** Most matching lines returned, so a common pattern cannot flood the model's context. */
+const MAX_MATCH_LINES = 500;
 
 const parameters = z.object({
   directory: z.string().describe("Directory to search in"),
@@ -34,6 +41,27 @@ async function collectFiles(dir: string, filePattern?: string): Promise<string[]
   return files;
 }
 
+/**
+ * Matching lines of one file, as `  N: text`. Binary, oversized and unreadable
+ * files yield none.
+ */
+async function matchingLines(filePath: string, regex: RegExp, limit: number): Promise<string[]> {
+  try {
+    if ((await stat(filePath)).size > MAX_FILE_BYTES) return [];
+    const buffer = await readFile(filePath);
+    if (looksBinary(buffer)) return [];
+    const matches: string[] = [];
+    const lines = buffer.toString("utf-8").split("\n");
+    for (let i = 0; i < lines.length && matches.length < limit; i++) {
+      const line = lines.at(i);
+      if (line !== undefined && regex.test(line)) matches.push(`  ${i + 1}: ${line}`);
+    }
+    return matches;
+  } catch {
+    return [];
+  }
+}
+
 export const searchFilesTool: Tool<z.infer<typeof parameters>> = {
   name: "search_files",
   description: "Search for files containing a specific text pattern",
@@ -60,30 +88,24 @@ export const searchFilesTool: Tool<z.infer<typeof parameters>> = {
       const regex = new RegExp(input.pattern, flags);
 
       const results: string[] = [];
+      let matchCount = 0;
       for (const filePath of files) {
-        try {
-          const content = await readFile(filePath, "utf-8");
-          const lines = content.split("\n");
-          const matches: string[] = [];
-          for (let i = 0; i < lines.length; i++) {
-            const line = lines.at(i);
-            if (line !== undefined && regex.test(line)) {
-              matches.push(`  ${i + 1}: ${line}`);
-            }
-          }
-          if (matches.length > 0) {
-            const rel = relative(dirPath, filePath);
-            results.push(`${rel}\n${matches.join("\n")}`);
-          }
-        } catch {
-          // skip binary/unreadable files
+        if (matchCount >= MAX_MATCH_LINES) break;
+        const matches = await matchingLines(filePath, regex, MAX_MATCH_LINES - matchCount);
+        if (matches.length > 0) {
+          matchCount += matches.length;
+          results.push(`${relative(dirPath, filePath)}\n${matches.join("\n")}`);
         }
       }
 
       if (results.length === 0) {
         return { content: `No matches for "${input.pattern}" in ${dirPath}` };
       }
-      return { content: results.join("\n\n") };
+      const note =
+        matchCount >= MAX_MATCH_LINES
+          ? `\n\n[results truncated at ${MAX_MATCH_LINES} matching lines: narrow the pattern or directory]`
+          : "";
+      return { content: results.join("\n\n") + note };
     } catch (error) {
       return { content: fsErrorMessage(error, dirPath), is_error: true };
     }

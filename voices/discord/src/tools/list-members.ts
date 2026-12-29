@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE, maxSnowflake } from "../utils/render.js";
 import { discordErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
-  guild_id: z.string().min(1).describe("ID of the server to list members from"),
+  guild_id: snowflakeSchema.describe("ID of the server to list members from"),
   limit: z
     .number()
     .int()
@@ -13,6 +15,9 @@ const parameters = z.object({
     .max(1000)
     .default(100)
     .describe("Maximum members to return (max 1000 per API call)"),
+  after: snowflakeSchema
+    .optional()
+    .describe("Return members with a user ID greater than this one (paging: pass the last ID of the previous page)"),
 });
 
 export function createListMembersTool(client: DiscordClient): Tool<z.infer<typeof parameters>> {
@@ -29,7 +34,10 @@ export function createListMembersTool(client: DiscordClient): Tool<z.infer<typeo
       try {
         const c = await client.wrapper.getClient();
         const guild = await c.guilds.fetch(input.guild_id);
-        const collection = await guild.members.fetch({ limit: input.limit });
+        const collection = await guild.members.fetch({
+          limit: input.limit,
+          ...(input.after ? { after: input.after } : {}),
+        });
         const members = Array.from(collection, ([, m]) => m);
 
         if (members.length === 0) {
@@ -50,10 +58,15 @@ export function createListMembersTool(client: DiscordClient): Tool<z.infer<typeo
           const botPart = m.user.bot ? " [bot]" : "";
           return `${m.id} · @${m.user.username}${botPart} · joined ${joined}${rolePart}`;
         });
-        return { content: `${header}\n\n${lines.join("\n")}` };
+        const last = maxSnowflake(members.map((m) => m.id));
+        const more =
+          members.length >= input.limit && last
+            ? `\n\nMore may be available. Pass after: "${last}" to get the next page.`
+            : "";
+        return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n")}${more}` };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `guild ${input.guild_id}`),
+          content: discordErrorMessage(error, `guild ${input.guild_id}`, client.secrets),
           is_error: true,
         };
       }

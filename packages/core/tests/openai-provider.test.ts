@@ -21,7 +21,7 @@ vi.mock("openai", () => {
 });
 
 const { OpenAIProvider } = await import("../src/providers/openai.js");
-const { AuthenticationError } = await import("../src/errors.js");
+const { AuthenticationError, ProviderError } = await import("../src/errors.js");
 
 beforeEach(() => {
   constructorSpy.mockReset();
@@ -129,5 +129,76 @@ describe("OpenAIProvider", () => {
         .join(""),
     ).toBe("Hello");
     expect(out.at(-1)?.type).toBe("usage");
+  });
+
+  it("passes an empty input for a tool call whose arguments are not valid JSON, rather than throwing", async () => {
+    createSpy.mockResolvedValue({
+      id: "r",
+      choices: [
+        {
+          message: { content: null, tool_calls: [{ id: "call_1", function: { name: "ping", arguments: '{"x":' } }] },
+          finish_reason: "length",
+        },
+      ],
+      usage: baseUsage,
+    });
+    const provider = new OpenAIProvider({ api_key: "k" });
+    const result = await provider.chat(baseRequest);
+    expect(result.content).toContainEqual({ type: "tool_use", id: "call_1", name: "ping", input: {} });
+  });
+
+  it("streams a tool call whose arguments were cut off as an empty input, rather than throwing", async () => {
+    async function* chunks() {
+      yield {
+        choices: [
+          { index: 0, delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "ping", arguments: '{"x":' } }] }, finish_reason: null },
+        ],
+      };
+      yield { choices: [{ index: 0, delta: {}, finish_reason: "length" }] };
+      yield { choices: [], usage: baseUsage };
+    }
+    createSpy.mockResolvedValue(chunks());
+    const provider = new OpenAIProvider({ api_key: "k" });
+    const out: StreamChunk[] = [];
+    for await (const c of provider.stream(baseRequest)) out.push(c);
+    expect(out.find((c) => c.type === "tool_use")?.tool).toEqual({ id: "c1", name: "ping", input: {} });
+  });
+
+  it("ends with a usage chunk carrying the stop reason when the server sends no usage chunk", async () => {
+    async function* chunks() {
+      yield {
+        choices: [
+          { index: 0, delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "read", arguments: "{}" } }] }, finish_reason: null },
+        ],
+      };
+      yield { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] };
+    }
+    createSpy.mockResolvedValue(chunks());
+    const provider = new OpenAIProvider({ api_key: "k" });
+    const out: StreamChunk[] = [];
+    for await (const c of provider.stream(baseRequest)) out.push(c);
+    const last = out.at(-1);
+    expect(last?.type).toBe("usage");
+    expect(last?.stop_reason).toBe("tool_use");
+  });
+});
+
+describe("OpenAIProvider stream-start failures", () => {
+  it("maps a 429 at stream start to a ProviderError, which withRetry retries", async () => {
+    createSpy.mockRejectedValue(new Error("429 Rate limit reached for gpt-4o-mini"));
+    const provider = new OpenAIProvider({ api_key: "test-key" });
+    const drain = async (): Promise<void> => {
+      for await (const chunk of provider.stream(baseRequest)) void chunk;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(ProviderError);
+  });
+
+  it("maps a bad key at stream start to an AuthenticationError", async () => {
+    createSpy.mockRejectedValue(new Error("Incorrect API key provided: ..."));
+    const provider = new OpenAIProvider({ api_key: "test-key" });
+    const drain = async (): Promise<void> => {
+      for await (const chunk of provider.stream(baseRequest)) void chunk;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(AuthenticationError);
   });
 });

@@ -63,7 +63,6 @@ class FakeSmartProvider implements LLMProvider {
     this.lastModel = opts.pickedModel;
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
   async previewDecision(): Promise<{ estimated_cost_usd: number }> {
     return { estimated_cost_usd: 0 };
   }
@@ -93,7 +92,6 @@ class FakeSmartProvider implements LLMProvider {
     };
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
   async *stream(): AsyncGenerator<StreamChunk> {
     // Unused — present to satisfy LLMProvider.
   }

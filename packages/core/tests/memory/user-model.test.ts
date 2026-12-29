@@ -451,7 +451,7 @@ describe("user-model — runtime integration", () => {
     await runner.run(userModelAgent(), "User", undefined, { user_id: USER });
 
     const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock
-      .calls[0]![0]!;
+      .calls[0]![0];
     const sys = req.system!;
 
     expect(sys).toContain("User profile:");
@@ -482,7 +482,7 @@ describe("user-model — runtime integration", () => {
     );
 
     const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock
-      .calls[0]![0]!;
+      .calls[0]![0];
     expect(req.system!).not.toContain("User profile:");
   });
 
@@ -527,7 +527,7 @@ describe("user-model — runtime integration", () => {
     );
 
     const req = (provider.chat as unknown as { mock: { calls: [ChatRequest][] } }).mock
-      .calls[0]![0]!;
+      .calls[0]![0];
     expect(req.system!).not.toContain("User profile:");
   });
 });

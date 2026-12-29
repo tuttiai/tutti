@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { cursorSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE, nextPageHint } from "../utils/render.js";
 import { slackErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -20,6 +22,7 @@ const parameters = z.object({
     .boolean()
     .default(false)
     .describe("Include bot users in the result"),
+  cursor: cursorSchema.optional().describe("next_cursor from an earlier call, to fetch the next page"),
 });
 
 export function createListMembersTool(client: SlackClient): Tool<z.infer<typeof parameters>> {
@@ -35,7 +38,10 @@ export function createListMembersTool(client: SlackClient): Tool<z.infer<typeof 
 
       try {
         const c = await client.wrapper.getClient();
-        const res = await c.users.list({ limit: input.limit });
+        const res = await c.users.list({
+          limit: input.limit,
+          ...(input.cursor ? { cursor: input.cursor } : {}),
+        });
         const members = (res.members ?? []).filter((m) => {
           if (!input.include_deleted && m.deleted) return false;
           if (!input.include_bots && m.is_bot) return false;
@@ -56,7 +62,9 @@ export function createListMembersTool(client: SlackClient): Tool<z.infer<typeof 
           const flagPart = flags.length ? ` [${flags.join(", ")}]` : "";
           return `${m.id} · ${handle} · ${name}${flagPart}`;
         });
-        return { content: `${header}\n\n${lines.join("\n")}` };
+        return {
+          content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n")}${nextPageHint(res.response_metadata?.next_cursor)}`,
+        };
       } catch (error) {
         return {
           content: slackErrorMessage(error),

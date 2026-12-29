@@ -1,4 +1,4 @@
-import { rename, access } from "node:fs/promises";
+import { rename, access, stat, cp, rm } from "node:fs/promises";
 import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import { fsErrorMessage } from "../utils/format.js";
@@ -12,6 +12,42 @@ const parameters = z.object({
     .default(false)
     .describe("Overwrite if destination exists"),
 });
+
+/**
+ * An ENOENT from `rename` means the source or the destination's parent folder
+ * is missing. Say which, so the caller fixes the right path.
+ */
+async function moveErrorMessage(
+  error: unknown,
+  input: { source: string; destination: string },
+): Promise<string> {
+  // Safe: Node attaches an optional string `code` to every fs error; Error is narrowed first.
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+  if (code === "ENOENT" && (await stat(input.source).catch(() => null)) !== null) {
+    return (
+      `Cannot move to "${input.destination}": its parent directory does not exist.\n` +
+      `Create it first with create_directory.`
+    );
+  }
+  return fsErrorMessage(error, input.source);
+}
+
+/**
+ * Rename, falling back to copy-then-remove when source and destination sit on
+ * different devices (`EXDEV`), where `rename` cannot work. Handles files and
+ * directories. The source is removed only after the copy has succeeded.
+ */
+async function moveAcrossDevices(src: string, dest: string, overwrite: boolean): Promise<void> {
+  try {
+    await rename(src, dest);
+  } catch (error) {
+    // Safe: Node attaches an optional string `code` to every fs error; Error is narrowed first.
+    const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+    if (code !== "EXDEV") throw error;
+    await cp(src, dest, { recursive: true, force: overwrite, errorOnExist: !overwrite, verbatimSymlinks: true });
+    await rm(src, { recursive: true });
+  }
+}
 
 export const moveFileTool: Tool<z.infer<typeof parameters>> = {
   name: "move_file",
@@ -34,10 +70,10 @@ export const moveFileTool: Tool<z.infer<typeof parameters>> = {
           // destination doesn't exist — safe to proceed
         }
       }
-      await rename(src, dest);
+      await moveAcrossDevices(src, dest, input.overwrite);
       return { content: `Moved ${src} → ${dest}` };
     } catch (error) {
-      return { content: fsErrorMessage(error, input.source), is_error: true };
+      return { content: await moveErrorMessage(error, input), is_error: true };
     }
   },
 };

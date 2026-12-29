@@ -37,7 +37,7 @@ export function configureExporter(
   _active = undefined;
   if (prev) {
     prev.unsubscribe();
-    void prev.exporter.shutdown();
+    prev.exporter.shutdown().catch(() => undefined);
   }
 
   if (!exporter) {

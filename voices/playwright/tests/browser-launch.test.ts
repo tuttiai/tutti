@@ -7,7 +7,7 @@ vi.mock("playwright", () => ({ chromium: { launch } }));
 const { BrowserManager } = await import("../src/browser.js");
 
 function fakeBrowser(): unknown {
-  const page = { setDefaultTimeout: vi.fn(), close: vi.fn(async () => undefined) };
+  const page = { setDefaultTimeout: vi.fn(), close: vi.fn(async () => undefined), isClosed: () => false };
   return { newPage: vi.fn(async () => page), close: vi.fn(async () => undefined) };
 }
 

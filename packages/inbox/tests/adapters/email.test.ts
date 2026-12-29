@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmailClientWrapper } from "@tuttiai/email";
 import type {
-  EmailMessage,
   ImapClientLike,
   ImapFetchRange,
   ImapMessage,
@@ -176,6 +175,7 @@ describe("EmailInboxAdapter", () => {
     expect(im.platform).toBe("email");
     expect(im.platform_user_id).toBe("alice@example.com");
     expect(im.platform_chat_id).toBe("<order-1@example.com>");
+    expect(im.platform_message_id).toBe("<order-1@example.com>");
     expect(im.text.startsWith("Subject: Help with my order\n\n")).toBe(true);
     expect(im.text).toContain("my order #42");
   });

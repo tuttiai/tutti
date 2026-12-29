@@ -326,6 +326,10 @@ export type {
   RunOptions as GraphRunOptions,
   EdgeOptions,
   NodeOptions,
+  WaitMatch,
+  WaitNode,
+  WaitOptions,
+  WaitTimeout,
 } from "./graph/index.js";
 
 // Providers
@@ -344,6 +348,11 @@ export type {
   ClaudeCodeInvocation,
   ClaudeCodeRunResult,
 } from "./providers/claude-code-process.js";
+export { CodexCliProvider } from "./providers/codex-cli.js";
+export type { CodexCliProviderOptions } from "./providers/codex-cli.js";
+export { GeminiCliProvider } from "./providers/gemini-cli.js";
+export type { GeminiCliProviderOptions } from "./providers/gemini-cli.js";
+export type { CliRunner, CliInvocation, CliRunResult } from "./providers/cli-process.js";
 
 // Re-export all types for convenience
 export type {

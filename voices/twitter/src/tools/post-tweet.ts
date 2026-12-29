@@ -3,15 +3,16 @@ import type { Tool } from "@tuttiai/types";
 import type { TwitterClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { extractTweetId, tweetUrl, twErrorMessage } from "../utils/format.js";
+import { MAX_RAW_TEXT_LENGTH, lengthProblem } from "../utils/length.js";
+import { tweetIdSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
   text: z
     .string()
     .min(1)
-    .max(280)
-    .describe("Tweet body (max 280 characters)"),
-  reply_to: z
-    .string()
+    .max(MAX_RAW_TEXT_LENGTH)
+    .describe("Tweet body. Limit is 280 as the platform counts it: URLs count as 23, emoji and CJK characters as 2."),
+  reply_to: tweetIdSchema
     .optional()
     .describe("Tweet ID to reply to"),
   quote_url: z
@@ -32,6 +33,9 @@ export function createPostTweetTool(client: TwitterClient): Tool<z.infer<typeof 
       if (blocked) return blocked;
       // Narrowed by guardClient to kind === "ready"
       if (client.kind !== "ready") return { content: "unreachable", is_error: true };
+
+      const tooLong = lengthProblem(input.text);
+      if (tooLong) return { content: tooLong, is_error: true };
 
       try {
         const payload: {
@@ -58,7 +62,7 @@ export function createPostTweetTool(client: TwitterClient): Tool<z.infer<typeof 
         const res = await client.api.v2.tweet(payload);
         return { content: `Posted tweet ${res.data.id}\n${tweetUrl(res.data.id)}` };
       } catch (error) {
-        return { content: twErrorMessage(error), is_error: true };
+        return { content: twErrorMessage(error, undefined, client.secrets), is_error: true };
       }
     },
   };

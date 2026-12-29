@@ -35,6 +35,8 @@ async function setup(over: Partial<ResumeDeps> = {}) {
     }),
   );
   const interrupts = new MemoryInterruptStore();
+  // These tests fake the store's listing instead of resolving real records, so a claim has no record to find.
+  interrupts.claimResume = () => Promise.resolve(true);
   const run = vi.fn((_agent: string, _session: string) => Promise.resolve());
   const deps: ResumeDeps = { owner: {}, sessions, checkpoints, interrupts, agents: ["worker"], run, ...over };
   return { deps, session_id: session.id, run, interrupts, checkpoints };
@@ -69,6 +71,16 @@ describe("resumePausedRun", () => {
     await resumePausedRun(deps, approved(session_id, "b"));
 
     expect(run).toHaveBeenCalledWith("worker", session_id);
+  });
+
+  it("starts no run when another runtime has already claimed the approval (#132)", async () => {
+    const { deps, session_id, run } = await setup();
+    deps.interrupts.listBySession = () => Promise.resolve([approved(session_id, "a"), approved(session_id, "b")]);
+    deps.interrupts.claimResume = () => Promise.resolve(false);
+
+    await resumePausedRun(deps, approved(session_id, "b"));
+
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("does nothing for a checkpoint it cannot read as a paused turn", async () => {

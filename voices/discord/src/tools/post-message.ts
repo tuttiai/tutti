@@ -2,13 +2,13 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { DiscordClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { snowflakeSchema } from "../utils/schemas.js";
 import { discordErrorMessage, messageUrl } from "../utils/format.js";
 
 const parameters = z.object({
-  channel_id: z.string().min(1).describe("ID of the channel to post in"),
+  channel_id: snowflakeSchema.describe("ID of the channel to post in"),
   content: z.string().min(1).max(2000).describe("Message body (max 2000 characters)"),
-  reply_to_message_id: z
-    .string()
+  reply_to_message_id: snowflakeSchema
     .optional()
     .describe("If set, the new message becomes a reply to this message"),
 });
@@ -46,7 +46,7 @@ export function createPostMessageTool(client: DiscordClient): Tool<z.infer<typeo
         };
       } catch (error) {
         return {
-          content: discordErrorMessage(error, `channel ${input.channel_id}`),
+          content: discordErrorMessage(error, `channel ${input.channel_id}`, client.secrets),
           is_error: true,
         };
       }

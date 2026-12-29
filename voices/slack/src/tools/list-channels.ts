@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { cursorSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE, nextPageHint } from "../utils/render.js";
 import { slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
@@ -20,6 +22,7 @@ const parameters = z.object({
     .max(1000)
     .default(200)
     .describe("Maximum channels to return (single Slack page; max 1000)"),
+  cursor: cursorSchema.optional().describe("next_cursor from an earlier call, to fetch the next page"),
 });
 
 export function createListChannelsTool(client: SlackClient): Tool<z.infer<typeof parameters>> {
@@ -42,6 +45,7 @@ export function createListChannelsTool(client: SlackClient): Tool<z.infer<typeof
           types,
           limit: input.limit,
           exclude_archived: input.exclude_archived,
+          ...(input.cursor ? { cursor: input.cursor } : {}),
         });
         const channels = res.channels ?? [];
 
@@ -56,7 +60,9 @@ export function createListChannelsTool(client: SlackClient): Tool<z.infer<typeof
           const archived = ch.is_archived ? " [archived]" : "";
           return `${ch.id} · #${ch.name ?? "(no name)"}${privacy}${archived}${topic}`;
         });
-        return { content: `${header}\n\n${lines.join("\n")}` };
+        return {
+          content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n")}${nextPageHint(res.response_metadata?.next_cursor)}`,
+        };
       } catch (error) {
         return {
           content: slackErrorMessage(error),

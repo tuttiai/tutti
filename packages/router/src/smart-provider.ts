@@ -7,15 +7,17 @@
  * configuration that accepts a provider, including `defineScore`.
  */
 
-import { PRICING } from "@tuttiai/core";
+import { PRICING, TuttiError } from "@tuttiai/core";
 import type {
   ChatRequest,
   ChatResponse,
   LLMProvider,
   StreamChunk,
 } from "@tuttiai/types";
+import { assertValidConfig, safeNotify } from "./config-schema.js";
 import { HeuristicClassifier } from "./heuristic.js";
 import { LLMClassifier } from "./llm-classifier.js";
+import { skipMedia } from "./skip-media.js";
 import type {
   Classifier,
   ClassifierContext,
@@ -26,6 +28,22 @@ import type {
 } from "./types.js";
 
 const TIER_ORDER: Tier[] = ["small", "medium", "large", "fallback"];
+
+/** HTTP statuses that repeating the same request cannot fix. */
+const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 422]);
+
+/**
+ * True for an authentication or bad-request failure. Sending the same
+ * request through the same provider again cannot succeed and only costs
+ * another failed call.
+ */
+function isNonRetryable(err: unknown): boolean {
+  if (err instanceof TuttiError && err.code === "AUTH_ERROR") return true;
+  const direct = (err as { status?: unknown } | null)?.status;
+  const fromContext = err instanceof TuttiError ? err.context["status"] : undefined;
+  const status = typeof direct === "number" ? direct : fromContext;
+  return typeof status === "number" && NON_RETRYABLE_STATUSES.has(status);
+}
 
 /** Per-call override that lets callers (e.g. AgentRunner) bypass classification. */
 export interface ChatOverride {
@@ -41,16 +59,41 @@ export class SmartProvider implements LLMProvider {
   public config: SmartProviderConfig;
   private classifier: Classifier;
   private lastDecision?: RoutingDecision;
+  /** Each call's own decision, keyed by the request object the caller passed in. */
+  private readonly decisions = new WeakMap<ChatRequest, RoutingDecision>();
 
   constructor(config: SmartProviderConfig) {
-    if (!config.tiers.length) throw new Error("SmartProvider requires at least one tier");
+    assertValidConfig(config);
     this.config = config;
     this.classifier = this.buildClassifier();
   }
 
-  /** Last routing decision — useful for tests, EventBus emission, and OTel spans. */
+  /**
+   * The most recent routing decision made by any call on this instance.
+   *
+   * Calls that run concurrently through one provider overwrite each other here,
+   * so under concurrency this may be another call's decision. Use
+   * {@link getDecisionFor} to read the decision of one specific call.
+   */
   getLastDecision(): RoutingDecision | undefined {
     return this.lastDecision;
+  }
+
+  /**
+   * The routing decision made for one call, however many other calls ran at
+   * the same time. After a fallback it is the fallback's decision.
+   *
+   * @param request - The same request object that was passed to `chat` or `stream`.
+   * @returns The call's decision, or `undefined` if no call used that object.
+   */
+  getDecisionFor(request: ChatRequest): RoutingDecision | undefined {
+    return this.decisions.get(request);
+  }
+
+  private publishDecision(request: ChatRequest, decision: RoutingDecision): void {
+    this.decisions.set(request, decision);
+    this.lastDecision = decision;
+    safeNotify(() => this.config.on_decision?.(decision));
   }
 
   /** Classify without running the call. Used by AgentRunner for budget previews. */
@@ -71,23 +114,24 @@ export class SmartProvider implements LLMProvider {
   /** Pick a tier, dispatch the chat call, and emit decision/fallback events. */
   async chat(request: ChatRequest, override?: ChatOverride): Promise<ChatResponse> {
     const { chosen, reason } = await this.resolveTier(request, override);
-    const decision = this.recordDecision(chosen, request, reason);
-    this.lastDecision = decision;
-    this.config.on_decision?.(decision);
+    this.publishDecision(request, this.recordDecision(chosen, request, reason));
 
     try {
       return await chosen.provider.chat({ ...request, model: chosen.model });
     } catch (err) {
       const fallback = this.config.tiers.find((t) => t.tier === "fallback");
-      if (fallback && fallback !== chosen) {
+      const sameProvider = fallback?.provider === chosen.provider;
+      const cancelled = request.signal?.aborted === true;
+      if (fallback && fallback !== chosen && !cancelled && !(sameProvider && isNonRetryable(err))) {
         const errorMsg = err instanceof Error ? err.message : String(err);
-        this.config.on_fallback?.({
-          from_model: chosen.model,
-          to_model: fallback.model,
-          error: errorMsg,
-        });
-        this.lastDecision = this.recordDecision(fallback, request, `fallback after error: ${errorMsg}`);
-        this.config.on_decision?.(this.lastDecision);
+        safeNotify(() =>
+          this.config.on_fallback?.({
+            from_model: chosen.model,
+            to_model: fallback.model,
+            error: errorMsg,
+          }),
+        );
+        this.publishDecision(request, this.recordDecision(fallback, request, `fallback after error: ${errorMsg}`));
         return await fallback.provider.chat({ ...request, model: fallback.model });
       }
       throw err;
@@ -102,9 +146,7 @@ export class SmartProvider implements LLMProvider {
    */
   async *stream(request: ChatRequest, override?: ChatOverride): AsyncGenerator<StreamChunk> {
     const { chosen, reason } = await this.resolveTier(request, override);
-    const decision = this.recordDecision(chosen, request, reason);
-    this.lastDecision = decision;
-    this.config.on_decision?.(decision);
+    this.publishDecision(request, this.recordDecision(chosen, request, reason));
     yield* chosen.provider.stream({ ...request, model: chosen.model });
   }
 
@@ -148,6 +190,13 @@ export class SmartProvider implements LLMProvider {
       ModelTier | undefined
     >((acc, candidate) => acc ?? this.config.tiers.find((x) => x.tier === candidate), undefined);
     if (fallback) return fallback;
+    // Nothing at or above the target: take the strongest tier below it
+    // rather than whichever tier happens to be listed first.
+    const below = TIER_ORDER.slice(0, TIER_ORDER.indexOf(target))
+      .reverse()
+      .map((candidate) => this.config.tiers.find((x) => x.tier === candidate))
+      .find((t) => t !== undefined);
+    if (below) return below;
     // Constructor guarantees at least one tier exists.
     const first = this.config.tiers[0];
     if (!first) throw new Error("SmartProvider requires at least one tier");
@@ -171,14 +220,15 @@ export class SmartProvider implements LLMProvider {
     if (tier.pricing) {
       return { input: tier.pricing.input_per_m, output: tier.pricing.output_per_m };
     }
-    const fromTable = PRICING[tier.model];
+    // hasOwn: a model id such as "constructor" must not resolve to a prototype member.
+    const fromTable = Object.hasOwn(PRICING, tier.model) ? PRICING[tier.model] : undefined;
     if (fromTable) return fromTable;
     return { input: 1, output: 5 };
   }
 
   private estimateInputTokens(req: ChatRequest): number {
     const txt = req.messages
-      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+      .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content, skipMedia)))
       .join(" ");
     return Math.ceil(txt.length / 4);
   }

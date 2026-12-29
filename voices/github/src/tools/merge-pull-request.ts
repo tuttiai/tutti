@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SecretsManager } from "@tuttiai/core";
 import type { Octokit } from "@octokit/rest";
 import type { Tool } from "@tuttiai/types";
 import { ghErrorMessage, httpStatus } from "../utils/format.js";
@@ -78,7 +79,7 @@ export function createMergePullRequestTool(octokit: Octokit): Tool<Input> {
         ];
         return { content: lines.join("\n") };
       } catch (error) {
-        return { content: describeFailure(error, input), is_error: true };
+        return { content: SecretsManager.redact(describeFailure(error, input)), is_error: true };
       }
     },
   };

@@ -121,6 +121,7 @@ export class TuttiTracer {
    * @param extra_attributes - Attributes to merge over the span's existing
    *   attributes (typically the LLM token counts known only at completion).
    * @param error - Error payload to attach when `status === 'error'`.
+   *   A span that has already ended is left untouched and does not notify again.
    * @throws {Error} When the span id is unknown to this tracer.
    */
   endSpan(
@@ -133,6 +134,10 @@ export class TuttiTracer {
     if (!span) {
       throw new Error(`TuttiTracer: unknown span_id ${span_id}`);
     }
+
+    // A second close (a catch and a finally both ending the span) must not
+    // rewrite the duration or make exporters see the span twice.
+    if (span.status !== "running") return;
 
     const ended_at = new Date();
     span.ended_at = ended_at;
@@ -207,14 +212,18 @@ export class TuttiTracer {
   }
 
   /**
-   * Append a span to the ring buffer, evicting the oldest entry when the
-   * buffer is full.
+   * Append a span to the ring buffer, evicting when the buffer is full.
+   * The oldest closed span goes first: a running span (typically the
+   * long-lived `agent.run` root) must stay addressable until it ends, or
+   * `endSpan` throws into the agent loop. Only when every span is still
+   * running does the oldest one go.
    */
   private record(span: TuttiSpan): void {
     this.spans.push(span);
     this.spansById.set(span.span_id, span);
     if (this.spans.length > this.maxSpans) {
-      const evicted = this.spans.shift();
+      const closedIndex = this.spans.findIndex((s) => s.status !== "running");
+      const evicted = this.spans.splice(closedIndex === -1 ? 0 : closedIndex, 1)[0];
       if (evicted) {
         this.spansById.delete(evicted.span_id);
       }
@@ -224,7 +233,10 @@ export class TuttiTracer {
   private notify(span: TuttiSpan): void {
     for (const cb of this.subscribers) {
       try {
-        cb(span);
+        const result: unknown = cb(span);
+        // An async listener hands back a promise; its rejection would be an
+        // unhandled rejection, which ends the process by default.
+        if (result instanceof Promise) result.catch(() => undefined);
       } catch {
         // Subscriber exceptions must never break the agent loop. The
         // tracer has no logger of its own — drop and continue.

@@ -24,7 +24,6 @@ import {
 chalk.level = 1;
 
 function stripAnsi(s: string): string {
-  // eslint-disable-next-line no-control-regex
   return s.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
@@ -210,7 +209,6 @@ describe("renderCaseLineCI", () => {
   });
 
   it("emits no ANSI escape sequences", () => {
-    // eslint-disable-next-line no-control-regex
     const ansi = /\u001b\[/;
     expect(ansi.test(renderCaseLineCI(mkCase(), mkRun(true)))).toBe(false);
     expect(ansi.test(renderCaseLineCI(mkCase(), mkRun(false)))).toBe(false);
@@ -280,7 +278,6 @@ describe("renderSummary", () => {
 
   it("omits ANSI entirely when colors=false", () => {
     const raw = renderSummary(stats, false);
-    // eslint-disable-next-line no-control-regex
     expect(/\u001b\[/.test(raw)).toBe(false);
   });
 

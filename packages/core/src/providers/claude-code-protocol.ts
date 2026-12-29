@@ -3,6 +3,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ChatMessage, ChatRequest, ContentBlock, ToolDefinition } from "@tuttiai/types";
 
+import { attachMedia } from "./claude-code-media.js";
+import type { ShownBlock } from "./claude-code-media.js";
+import { describeTool, hasTools, oneLinePerMessage } from "./cli-prompt-parts.js";
+
 /*
  * Claude Code runs its own agent loop and owns its own tools, so it cannot be
  * handed Tutti's tools as native ones. Instead every built-in tool is switched
@@ -11,13 +15,31 @@ import type { ChatMessage, ChatRequest, ContentBlock, ToolDefinition } from "@tu
  * then executes those exactly as it would for any other provider.
  */
 
+/*
+ * The host reads only the StructuredOutput call. Text the model writes beside
+ * it, as it would for a native tool call, never reaches the host, so the
+ * protocol says where every line the agent's own instructions ask for goes
+ * (a plan, a PROGRESS line, a DELEGATE line). Without that, a model wrote its
+ * hand-off as plain text, sent an empty StructuredOutput, and the run ended
+ * with nothing.
+ */
 const TOOL_PROTOCOL = `# How to reply
-Every reply is one call to your StructuredOutput tool. That is the only tool you can call directly.
+Every reply is one call to your StructuredOutput tool. That is the only tool you can call directly, and its "text" is the only text the host receives: anything you write outside StructuredOutput is discarded. So everything you mean the host to read goes in "text", including any plan, progress line or hand-off your instructions ask for.
 
-The host tools listed in the prompt are NOT callable by you. To use one, add a request for it to the "tool_calls" array of your StructuredOutput call and leave "text" empty. The host runs it and sends you the result in the next turn, as a "tool_result" block. When you have the final answer, put it in "text" and leave "tool_calls" empty.`;
+The host tools listed in the prompt are NOT callable by you. To use one, add a request for it to the "tool_calls" array of your StructuredOutput call; "text" may carry lines beside it. The host runs the calls and sends you their results in the next turn, as "tool_result" blocks. When you have the final answer, put it in "text" and leave "tool_calls" empty. A reply with an empty "text" and no "tool_calls" gives the host nothing.`;
 
 const TEXT_PROTOCOL = `# How to reply
-Every reply is one call to your StructuredOutput tool, with your answer in "text".`;
+Every reply is one call to your StructuredOutput tool, with your answer in "text". Anything you write outside StructuredOutput is discarded.`;
+
+/**
+ * What the model is told when its reply carried no text and no tool call:
+ * why the host saw nothing, and how to answer again.
+ */
+export const EMPTY_REPLY_RETRY =
+  'Your last StructuredOutput call had an empty "text" and no "tool_calls", so the host received nothing. ' +
+  "Anything you wrote outside StructuredOutput was discarded. " +
+  "Reply to the same message again, as one StructuredOutput call: host tool requests in \"tool_calls\", " +
+  'and everything you mean to say, including any line your instructions ask for, in "text".';
 
 /**
  * The system prompt for one call: the agent's own prompt, then the reply
@@ -50,7 +72,7 @@ export function buildPrompt(request: ChatRequest): string {
     "# Conversation\n" +
       'The conversation so far, oldest first, one message per line. "tool_use" blocks are host tool calls you made; ' +
       '"tool_result" blocks are what the host returned. Reply to the latest message as the assistant.\n\n' +
-      oneLinePerMessage(request.messages),
+      oneLinePerMessage(attachMedia(request.messages).shown),
   );
   return parts.join("\n\n");
 }
@@ -73,7 +95,7 @@ export function buildDeltaPrompt(messages: ChatMessage[], delta: ChatMessage[]):
       if (block.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input });
     }
   }
-  const shown = delta.map((message) =>
+  const shown = attachMedia(delta).shown.map((message) =>
     typeof message.content === "string"
       ? message
       : { ...message, content: message.content.map((block) => withCall(block, calls)) },
@@ -86,15 +108,10 @@ export function buildDeltaPrompt(messages: ChatMessage[], delta: ChatMessage[]):
   );
 }
 
-function withCall(block: ContentBlock, calls: Map<string, { name: string; input: unknown }>): unknown {
+function withCall(block: ShownBlock, calls: Map<string, { name: string; input: unknown }>): unknown {
   if (block.type !== "tool_result") return block;
   const call = calls.get(block.tool_use_id);
   return call ? { ...block, tool: call.name, tool_input: call.input } : block;
-}
-
-// Compact JSON: indentation is paid for in tokens on every turn and tells the model nothing.
-function oneLinePerMessage(messages: readonly unknown[]): string {
-  return messages.map((message) => JSON.stringify(message)).join("\n");
 }
 
 /**
@@ -175,12 +192,4 @@ export function parseReply(
     blocks.push({ type: "tool_use", id: `toolu_cc_${randomUUID()}`, name: call.name, input: call.input });
   }
   return blocks;
-}
-
-function hasTools(request: ChatRequest): boolean {
-  return (request.tools?.length ?? 0) > 0;
-}
-
-function describeTool(tool: ToolDefinition): Record<string, unknown> {
-  return { name: tool.name, description: tool.description, input_schema: tool.input_schema };
 }

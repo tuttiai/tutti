@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { ChatMessage, ChatRequest, ContentBlock } from "@tuttiai/types";
 
-import { readResumeEntries, writeResumeEntries, type ResumeEntry } from "./claude-code-sessions-file.js";
+import { isSafeSessionId, readResumeEntries, writeResumeEntries, type ResumeEntry } from "./claude-code-sessions-file.js";
 
 /*
  * Why sessions are resumed. Claude Code's prompt cache only ever paid off for
@@ -94,6 +94,7 @@ export class ClaudeCodeSessions {
    * @param session_id - The Claude Code session that produced it.
    */
   keep(request: ChatRequest, reply: ContentBlock[], session_id: string): void {
+    if (!isSafeSessionId(session_id)) return;
     const key = keyOf(request, [...request.messages, { role: "assistant", content: reply }]);
     this.entries.set(key, { session_id, stored_at: this.now() });
     for (const oldest of this.entries.keys()) {

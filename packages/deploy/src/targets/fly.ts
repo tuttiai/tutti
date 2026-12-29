@@ -1,9 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import { createLogger } from "@tuttiai/core";
 
 import type { DeployManifest } from "../types.js";
+import { assertSafeManifest } from "../validate.js";
+import { writeBundleFile } from "../write.js";
 
 /** Container port the bundled `@tuttiai/server` binds to. Matches docker.ts. */
 const DEFAULT_PORT = 3000;
@@ -13,16 +12,30 @@ const HEALTHCHECK_GRACE_SECONDS = 10;
 const log = createLogger("deploy:fly");
 
 /**
- * Quote a string value for TOML — `fly.toml` follows the standard rules so
- * we double-quote and escape backslashes / double quotes / newlines. Keys
+ * Quote a string value as a TOML basic string. Backslash and double quote are
+ * escaped, and so is every control character TOML forbids raw (U+0000 to
+ * U+001F and U+007F), using the short escapes where TOML defines one. Keys
  * never need quoting in this generator because the schema already restricts
  * env names to `[A-Z_][A-Z0-9_]*`.
  */
 function quoteToml(value: string): string {
-  const escaped = value
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, "\\n");
+  const short = new Map<string, string>(Object.entries({
+    "\\": "\\\\",
+    '"': '\\"',
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+    "\b": "\\b",
+    "\f": "\\f",
+  }));
+  let escaped = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    const known = short.get(ch);
+    if (known !== undefined) escaped += known;
+    else if (code < 0x20 || code === 0x7f) escaped += `\\u${code.toString(16).padStart(4, "0")}`;
+    else escaped += ch;
+  }
   return `"${escaped}"`;
 }
 
@@ -38,6 +51,7 @@ function quoteToml(value: string): string {
  * only — values must be set out-of-band via `fly secrets set`.
  */
 export function buildFlyConfig(manifest: DeployManifest): string {
+  assertSafeManifest(manifest);
   const lines: string[] = [];
   lines.push(`app = ${quoteToml(manifest.name)}`);
   lines.push(`primary_region = ${quoteToml(manifest.region)}`);
@@ -98,10 +112,8 @@ export async function generateFlyConfig(
   manifest: DeployManifest,
   outDir: string,
 ): Promise<void> {
-  await mkdir(outDir, { recursive: true });
-  const path = resolve(outDir, "fly.toml");
-  await writeFile(path, buildFlyConfig(manifest), "utf-8");
+  await writeBundleFile(outDir, "fly.toml", buildFlyConfig(manifest));
   log.info(
-    `Generated fly.toml for "${manifest.name}" at ${path}. Pair with a Dockerfile (run generateDockerBundle) before \`fly deploy\`.`,
+    `Generated fly.toml for "${manifest.name}" in ${outDir}. Pair with a Dockerfile (run generateDockerBundle) before \`fly deploy\`.`,
   );
 }

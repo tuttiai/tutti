@@ -2,10 +2,13 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { SlackClient, SlackMessageLike } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { channelIdSchema, cursorSchema, tsSchema } from "../utils/schemas.js";
+import { UNTRUSTED_NOTICE, nextPageHint } from "../utils/render.js";
+import { renderFiles } from "../utils/file-render.js";
 import { authorLabel, formatTs, slackErrorMessage, truncate } from "../utils/format.js";
 
 const parameters = z.object({
-  channel: z.string().min(1).describe("Channel ID to read from"),
+  channel: channelIdSchema.describe("Channel ID to read from"),
   limit: z
     .number()
     .int()
@@ -13,8 +16,9 @@ const parameters = z.object({
     .max(200)
     .default(50)
     .describe("How many messages to return (max 200 per Slack page)"),
-  oldest: z.string().optional().describe("Only return messages after this ts (exclusive)"),
-  latest: z.string().optional().describe("Only return messages before this ts (exclusive)"),
+  oldest: tsSchema.optional().describe("Only return messages after this ts (exclusive)"),
+  latest: tsSchema.optional().describe("Only return messages before this ts (exclusive)"),
+  cursor: cursorSchema.optional().describe("next_cursor from an earlier call, to fetch the next page"),
 });
 
 /** Render a single message as a compact block for list output. */
@@ -22,7 +26,7 @@ function formatListEntry(msg: SlackMessageLike): string {
   const when = formatTs(msg.ts);
   const preview = truncate(msg.text || "(no text content)", 200);
   const thread = msg.thread_ts && msg.thread_ts !== msg.ts ? " · in-thread" : "";
-  return `${msg.ts} · @${authorLabel(msg)} · ${when}${thread}\n${preview}`;
+  return `${msg.ts} · @${authorLabel(msg)} · ${when}${thread}\n${preview}${renderFiles(msg.files)}`;
 }
 
 export function createListMessagesTool(client: SlackClient): Tool<z.infer<typeof parameters>> {
@@ -42,9 +46,11 @@ export function createListMessagesTool(client: SlackClient): Tool<z.infer<typeof
           limit: number;
           oldest?: string;
           latest?: string;
+          cursor?: string;
         } = { channel: input.channel, limit: input.limit };
         if (input.oldest) args.oldest = input.oldest;
         if (input.latest) args.latest = input.latest;
+        if (input.cursor) args.cursor = input.cursor;
 
         const res = await c.conversations.history(args);
         const messages = res.messages ?? [];
@@ -56,7 +62,8 @@ export function createListMessagesTool(client: SlackClient): Tool<z.infer<typeof
           messages.length === 1 ? "" : "s"
         } in ${input.channel}:`;
         const lines = messages.map(formatListEntry);
-        return { content: `${header}\n\n${lines.join("\n\n")}` };
+        const more = nextPageHint(res.response_metadata?.next_cursor);
+        return { content: `${UNTRUSTED_NOTICE}\n${header}\n\n${lines.join("\n\n")}${more}` };
       } catch (error) {
         return {
           content: slackErrorMessage(error, `channel ${input.channel}`),

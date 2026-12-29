@@ -35,8 +35,8 @@ export function isMissingSession(run: ClaudeCodeRunResult): boolean {
 export function parseResult(run: ClaudeCodeRunResult, command: string): ClaudeCodeResult {
   if (run.spawn_error) {
     const hint = run.spawn_error.code === "ENOENT"
-      ? `"${command}" was not found. Install Claude Code (npm install -g @anthropic-ai/claude-code) or set the command option.`
-      : run.spawn_error.message;
+      ? `"${SecretsManager.redact(command)}" was not found. Install Claude Code (npm install -g @anthropic-ai/claude-code) or set the command option.`
+      : SecretsManager.redact(run.spawn_error.message);
     throw new ProviderError(`Could not start Claude Code: ${hint}`, { provider: PROVIDER });
   }
   if (run.aborted === true) throw new RunAbortedError("the Claude Code process was stopped by the run's signal"); // not retried: not a ProviderError
@@ -46,7 +46,8 @@ export function parseResult(run: ClaudeCodeRunResult, command: string): ClaudeCo
   const parsed = ClaudeCodeResultSchema.safeParse(safeJson(run.stdout));
   if (!parsed.success) {
     const detail = SecretsManager.redact(run.stderr.trim() || run.stdout.trim()).slice(0, 500);
-    throw new ProviderError(`Claude Code exited ${String(run.exit_code)} without a result: ${detail}`, { provider: PROVIDER });
+    const how = run.exit_code === null ? "was killed by a signal" : `exited ${String(run.exit_code)}`;
+    throw new ProviderError(`Claude Code ${how} without a result: ${detail}`, { provider: PROVIDER });
   }
   if (parsed.data.is_error) throw mapError(parsed.data);
   return parsed.data;

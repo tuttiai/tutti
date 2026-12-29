@@ -51,7 +51,10 @@ describe("JsonFileExporter edge cases", () => {
     const path = join(tmpDir, "big.jsonl");
     const exporter = new JsonFileExporter({ path });
 
-    exporter.export(closedSpan(new TuttiTracer(), "y".repeat(64 * 1024)));
+    // Each value is capped at 4 KiB on the way out, so it takes many spans to pass the buffer.
+    for (let i = 0; i < 20; i++) {
+      exporter.export(closedSpan(new TuttiTracer(), "y".repeat(64 * 1024)));
+    }
     await exporter.flush();
     await exporter.flush();
     await exporter.shutdown();
@@ -96,7 +99,8 @@ describe("OTLPExporter edge cases", () => {
     const circular: Record<string, unknown> = {};
     circular["self"] = circular;
 
-    expect(await exportedBody(circular)).toContain("[object Object]");
+    // A cycle is now cut where it closes, which reads better than the object tag.
+    expect(await exportedBody(circular)).toContain("[Circular]");
     expect(await exportedBody(10n)).toContain("[object BigInt]");
   });
 

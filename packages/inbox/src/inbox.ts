@@ -10,6 +10,7 @@ import type {
 import { InMemoryIdentityStore, identityKey } from "./identity-store.js";
 import { TokenBucketRateLimit, DEFAULT_RATE_LIMIT } from "./rate-limit.js";
 import { PerKeySerialQueue } from "./per-chat-queue.js";
+import { MessageDedupe } from "./message-dedupe.js";
 
 const log = createLogger("inbox");
 
@@ -28,6 +29,7 @@ export class TuttiInbox {
   private readonly identityStore: IdentityStore;
   private readonly rateLimit: TokenBucketRateLimit;
   private readonly queue: PerKeySerialQueue<InboxMessage>;
+  private readonly dedupe: MessageDedupe;
   private readonly adapterByPlatform = new Map<InboxPlatform, InboxAdapter>();
   private readonly allowedUsers: Partial<Record<InboxPlatform, Set<string>>>;
   private gcTimer?: NodeJS.Timeout;
@@ -54,6 +56,7 @@ export class TuttiInbox {
     }
     this.identityStore = config.identityStore ?? new InMemoryIdentityStore();
     this.rateLimit = new TokenBucketRateLimit(config.rateLimit ?? DEFAULT_RATE_LIMIT);
+    this.dedupe = new MessageDedupe(config.dedupe);
     this.queue = new PerKeySerialQueue<InboxMessage>(
       (chatId, msg) => this.dispatch(chatId, msg),
       config.maxQueuePerChat ?? 10,
@@ -70,8 +73,25 @@ export class TuttiInbox {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    for (const adapter of this.adapterByPlatform.values()) {
-      await adapter.start((msg) => this.onInbound(msg));
+    const running: InboxAdapter[] = [];
+    try {
+      for (const adapter of this.adapterByPlatform.values()) {
+        await adapter.start((msg) => this.onInbound(msg));
+        running.push(adapter);
+      }
+    } catch (err) {
+      // Leave nothing half-started: stop what did start and allow a retry.
+      this.started = false;
+      await Promise.all(
+        running.map(async (a) => {
+          try {
+            await a.stop();
+          } catch (stopErr) {
+            this.emitError(a.platform, undefined, "receive", stopErr);
+          }
+        }),
+      );
+      throw err;
     }
     // Periodically GC idle rate-limit buckets so long-lived inboxes
     // don't accumulate state for one-message users.
@@ -107,6 +127,13 @@ export class TuttiInbox {
       this.emitBlocked(msg, "empty_text");
       return Promise.resolve();
     }
+    const dedupeKey = dedupeKeyFor(msg);
+    if (dedupeKey !== undefined && this.dedupe.has(dedupeKey)) {
+      // Silent by design: a redelivery is not a policy block, and the
+      // public `inbox:message_blocked` reasons are a closed union.
+      log.debug({ platform: msg.platform }, "Dropped duplicate inbound message");
+      return Promise.resolve();
+    }
     const allow = this.allowedUsers[msg.platform];
     if (allow && !allow.has(msg.platform_user_id)) {
       this.emitBlocked(msg, "not_allowlisted");
@@ -119,6 +146,10 @@ export class TuttiInbox {
     const queueKey = `${msg.platform}:${msg.platform_chat_id}`;
     if (!this.queue.enqueue(queueKey, msg)) {
       this.emitBlocked(msg, "queue_full");
+    } else if (dedupeKey !== undefined) {
+      // Only remember accepted messages: one dropped for rate or queue
+      // limits should still be processed when the platform redelivers it.
+      this.dedupe.add(dedupeKey);
     }
     return Promise.resolve();
   }
@@ -147,6 +178,7 @@ export class TuttiInbox {
     });
 
     let sessionId: string | undefined;
+    let stage: "dispatch" | "reply" = "dispatch";
     try {
       const key = identityKey(msg.platform, msg.platform_user_id);
       sessionId = (await this.identityStore.resolve(key)) ?? undefined;
@@ -154,6 +186,7 @@ export class TuttiInbox {
       if (!sessionId) {
         await this.identityStore.bind(key, result.session_id);
       }
+      stage = "reply";
       const replyText = result.output;
       if (replyText && replyText.length > 0) {
         await adapter.send(msg.platform_chat_id, { text: replyText });
@@ -167,7 +200,6 @@ export class TuttiInbox {
         duration_ms: Date.now() - startedAt,
       });
     } catch (err) {
-      const stage = sessionId === undefined ? "dispatch" : "reply";
       this.emitError(msg.platform, msg.platform_chat_id, stage, err, msg);
     }
   }
@@ -213,4 +245,13 @@ export class TuttiInbox {
       }
     }
   }
+}
+
+/** Dedupe key, or undefined when the adapter exposed no message id. */
+function dedupeKeyFor(msg: InboxMessage): string | undefined {
+  if (msg.platform_message_id === undefined || msg.platform_message_id.length === 0) {
+    return undefined;
+  }
+  // Chat is part of the key because Telegram message ids are only unique per chat.
+  return `${msg.platform}:${msg.platform_chat_id}:${msg.platform_message_id}`;
 }

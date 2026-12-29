@@ -100,14 +100,7 @@ describe("GET /sessions", () => {
 
     const list = await app.inject({ method: "GET", url: "/sessions", headers: HEADERS });
     expect(list.statusCode).toBe(200);
-    const rows = list.json() as Array<{
-      id: string;
-      status: string;
-      turn_count: number;
-      model: string;
-      agent_name: string;
-      started_at: string;
-    }>;
+    const rows = list.json();
     expect(rows).toHaveLength(2);
     for (const row of rows) {
       expect(row.agent_name).toBe("entry");
@@ -152,7 +145,7 @@ describe("GET /sessions", () => {
     });
 
     const list = await app.inject({ method: "GET", url: "/sessions", headers: HEADERS });
-    const rows = list.json() as Array<{ agent_name: string; model: string }>;
+    const rows = list.json();
     expect(rows.map((r) => r.agent_name).sort()).toEqual(["A", "B"]);
     const byAgent = Object.fromEntries(rows.map((r) => [r.agent_name, r.model]));
     expect(byAgent.A).toBe("model-a");
@@ -190,7 +183,7 @@ describe("GET /sessions/:id/turns", () => {
       headers: { ...HEADERS, "content-type": "application/json" },
       payload: { input: "hi" },
     });
-    const { session_id } = run.json() as { session_id: string };
+    const { session_id } = run.json();
 
     const turns = await app.inject({
       method: "GET",
@@ -198,7 +191,7 @@ describe("GET /sessions/:id/turns", () => {
       headers: HEADERS,
     });
     expect(turns.statusCode).toBe(200);
-    const body = turns.json() as { turns: unknown[]; count: number };
+    const body = turns.json();
     expect(body.count).toBeGreaterThan(0);
     expect(body.turns.length).toBe(body.count);
   });
@@ -257,7 +250,7 @@ describe("POST /sessions/:id/replay-from", () => {
       headers: { ...HEADERS, "content-type": "application/json" },
       payload: { input: "first" },
     });
-    const { session_id } = run.json() as { session_id: string };
+    const { session_id } = run.json();
 
     const replay = await app.inject({
       method: "POST",
@@ -266,12 +259,7 @@ describe("POST /sessions/:id/replay-from", () => {
       payload: { turn_index: 0, input: "do it again" },
     });
     expect(replay.statusCode).toBe(200);
-    const body = replay.json() as {
-      replayed_from: number;
-      truncated_to: number;
-      output: string;
-      session_id: string;
-    };
+    const body = replay.json();
     expect(body.replayed_from).toBe(0);
     expect(body.truncated_to).toBe(0);
     expect(body.session_id).toBe(session_id);
@@ -297,7 +285,7 @@ describe("POST /sessions/:id/replay-from", () => {
       headers: { ...HEADERS, "content-type": "application/json" },
       payload: { input: "hi" },
     });
-    const { session_id } = run.json() as { session_id: string };
+    const { session_id } = run.json();
 
     const res = await app.inject({
       method: "POST",

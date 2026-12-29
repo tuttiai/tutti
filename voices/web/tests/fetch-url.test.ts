@@ -21,12 +21,8 @@ function stubFetch(
   contentType: string,
   status = 200,
 ): void {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    headers: new Headers({ "content-type": contentType }),
-    text: async () => body,
-  }));
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () =>
+    new Response(body, { status, headers: { "content-type": contentType } })));
 }
 
 beforeEach(() => {

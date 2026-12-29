@@ -126,16 +126,17 @@ function slackErr(code: string, status?: number): Error {
 // ---------------------------------------------------------------------------
 
 describe("SlackVoice", () => {
-  it("exposes 11 tools and required_permissions=['network']", () => {
+  it("exposes 12 tools and required_permissions=['network']", () => {
     const voice = new SlackVoice({ token: "xoxb-fake", clientFactory: () => makeMockClient() });
     expect(voice.name).toBe("slack");
     expect(voice.required_permissions).toEqual(["network"]);
-    expect(voice.tools).toHaveLength(11);
+    expect(voice.tools).toHaveLength(12);
     const names = voice.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
         "add_reaction",
         "delete_message",
+        "get_file",
         "get_message",
         "get_workspace_info",
         "list_channels",
@@ -598,7 +599,7 @@ describe("update_message", () => {
     env.mock.chat.update.mockRejectedValue(slackErr("cant_update_message"));
     const tool = createUpdateMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel: "C1", ts: "x", text: "y" }),
+      tool.parameters.parse({ channel: "C1", ts: "1700000000.000", text: "y" }),
       ctx,
     );
     expect(result.is_error).toBe(true);
@@ -831,7 +832,7 @@ describe("get_message", () => {
     env.mock.conversations.history.mockResolvedValue({ ok: true, messages: [] });
     const tool = createGetMessageTool(env.client);
     const result = await tool.execute(
-      tool.parameters.parse({ channel: "C1", ts: "X" }),
+      tool.parameters.parse({ channel: "C1", ts: "1700000000.000" }),
       ctx,
     );
     expect(result.is_error).toBe(true);

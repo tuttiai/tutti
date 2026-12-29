@@ -13,7 +13,9 @@
   ],
   "scripts": {
     "build": "vite build",
-    "dev": "vite --port 5173"
+    "dev": "vite --port 5173",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/dagre": "^0.7.52",

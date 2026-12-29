@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Tool } from "@tuttiai/types";
 import type { StripeClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
+import { idempotencyKeySchema, idempotencyOptions, withReplayNotice } from "../utils/idempotency.js";
 import { stripeErrorMessage } from "../utils/format.js";
 
 const parameters = z.object({
@@ -14,6 +15,7 @@ const parameters = z.object({
     .boolean()
     .default(false)
     .describe("Generate a proration credit for the unused portion of the current period"),
+  idempotency_key: idempotencyKeySchema,
 });
 
 export function createCancelSubscriptionTool(client: StripeClient): Tool<z.infer<typeof parameters>> {
@@ -33,8 +35,12 @@ export function createCancelSubscriptionTool(client: StripeClient): Tool<z.infer
         const params: { invoice_now?: boolean; prorate?: boolean } = {};
         if (input.invoice_now) params.invoice_now = true;
         if (input.prorate) params.prorate = true;
-        const s = await c.subscriptions.cancel(input.subscription_id, params);
-        return { content: `Cancelled subscription ${s.id} → status=${s.status}` };
+        const s = await c.subscriptions.cancel(
+          input.subscription_id,
+          params,
+          idempotencyOptions("cancel_subscription", { id: input.subscription_id, ...params }, input.idempotency_key),
+        );
+        return { content: withReplayNotice(`Cancelled subscription ${s.id} → status=${s.status}`, s) };
       } catch (error) {
         return {
           content: stripeErrorMessage(error, `subscription ${input.subscription_id}`),

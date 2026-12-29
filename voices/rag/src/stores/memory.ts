@@ -13,7 +13,6 @@ interface SourceSummary {
   title?: string;
   mime_type?: string;
   chunk_count: number;
-  last_seen: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -30,6 +29,8 @@ export class MemoryVectorStore implements VectorStore {
 
   private readonly chunks = new Map<string, EmbeddedChunk>();
   private expectedDim: number | undefined;
+  /** When each source was first stored, so `list` reports ingestion time and not the time of the call. */
+  private readonly ingestedAt = new Map<string, string>();
 
    
   constructor(_config: MemoryStoreConfig = { provider: "memory" }) {
@@ -37,19 +38,26 @@ export class MemoryVectorStore implements VectorStore {
   }
 
   upsert(chunks: EmbeddedChunk[]): Promise<void> {
+    // Validate the whole batch first so a rejected batch stores nothing.
+    const first = chunks.at(0);
+    const dim = this.expectedDim ?? first?.vector.length;
     for (const c of chunks) {
-      if (this.expectedDim === undefined) this.expectedDim = c.vector.length;
-      if (c.vector.length !== this.expectedDim) {
+      if (c.vector.length !== dim) {
         return Promise.reject(
           new Error(
             "MemoryVectorStore: vector dimension mismatch — expected " +
-              this.expectedDim +
+              String(dim) +
               ", got " +
               c.vector.length,
           ),
         );
       }
+    }
+    this.expectedDim = dim;
+    const now = new Date().toISOString();
+    for (const c of chunks) {
       this.chunks.set(c.chunk_id, c);
+      if (!this.ingestedAt.has(c.source_id)) this.ingestedAt.set(c.source_id, now);
     }
     return Promise.resolve();
   }
@@ -96,6 +104,7 @@ export class MemoryVectorStore implements VectorStore {
   }
 
   delete(source_id: string): Promise<void> {
+    this.ingestedAt.delete(source_id);
     for (const [id, chunk] of this.chunks) {
       if (chunk.source_id === source_id) this.chunks.delete(id);
     }
@@ -116,7 +125,6 @@ export class MemoryVectorStore implements VectorStore {
         title: typeof meta.title === "string" ? meta.title : undefined,
         mime_type: typeof meta.mime_type === "string" ? meta.mime_type : undefined,
         chunk_count: 1,
-        last_seen: new Date().toISOString(),
         metadata: chunk.metadata,
       });
     }
@@ -126,7 +134,7 @@ export class MemoryVectorStore implements VectorStore {
         ...(s.title !== undefined ? { title: s.title } : {}),
         ...(s.mime_type !== undefined ? { mime_type: s.mime_type } : {}),
         chunk_count: s.chunk_count,
-        ingested_at: s.last_seen,
+        ingested_at: this.ingestedAt.get(s.source_id) ?? new Date(0).toISOString(),
         ...(s.metadata !== undefined ? { metadata: s.metadata } : {}),
       })),
     );
@@ -135,6 +143,7 @@ export class MemoryVectorStore implements VectorStore {
   /** Test-only: clear all state. Not part of the VectorStore contract. */
   reset(): void {
     this.chunks.clear();
+    this.ingestedAt.clear();
     this.expectedDim = undefined;
   }
 }
@@ -153,7 +162,9 @@ function cosine(a: number[], b: number[]): number {
 
 /** Clamp to [0, 1] — embeddings can produce tiny negative cosines we treat as 0. */
 function clamp01(x: number): number {
-  if (x <= 0) return 0;
+  // NaN (from a NaN component) fails both comparisons below, and would then
+  // poison the sort comparator for every other result.
+  if (Number.isNaN(x) || x <= 0) return 0;
   if (x >= 1) return 1;
   return x;
 }

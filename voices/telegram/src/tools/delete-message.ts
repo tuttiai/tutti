@@ -3,11 +3,10 @@ import type { Tool } from "@tuttiai/types";
 import type { TelegramClient } from "../client.js";
 import { guardClient } from "../utils/guard.js";
 import { telegramErrorMessage } from "../utils/format.js";
+import { chatIdSchema } from "../utils/schemas.js";
 
 const parameters = z.object({
-  chat_id: z
-    .union([z.string().min(1), z.number().int()])
-    .describe("Chat id or '@channel_username' that owns the message."),
+  chat_id: chatIdSchema.describe("Chat id or '@channel_username' that owns the message."),
   message_id: z
     .number()
     .int()
@@ -35,10 +34,7 @@ export function createDeleteMessageTool(
         };
       } catch (err) {
         return {
-          content: telegramErrorMessage(
-            err,
-            `message ${input.message_id} in chat ${String(input.chat_id)}`,
-          ),
+          content: telegramErrorMessage(err, `message ${input.message_id} in chat ${String(input.chat_id)}`, client.secrets),
           is_error: true,
         };
       }

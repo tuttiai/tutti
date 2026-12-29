@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Octokit } from "@octokit/rest";
 import type { Tool } from "@tuttiai/types";
-import { ghErrorMessage, httpStatus } from "../utils/format.js";
+import { capBody, ghErrorMessage, httpStatus } from "../utils/format.js";
 
 const parameters = z.object({
   owner: z.string().describe("Repo owner or org"),
@@ -11,7 +11,7 @@ const parameters = z.object({
 
 type Input = z.infer<typeof parameters>;
 
-/** GitHub's page-size ceiling for reviews. A pull request with more shows the first hundred and says so. */
+/** GitHub's page-size ceiling for reviews. A pull request with more shows the latest hundred and says so. */
 const PER_PAGE = 100;
 
 /** The parts of one review this tool reports. */
@@ -30,14 +30,28 @@ function reviewLine(review: ReviewSummary): string {
   return `  - ${review.state.toLowerCase().replace(/_/g, " ")} by ${who}${on}${when} (review ${String(review.id)})`;
 }
 
+/** Most pages of reviews read, so a pull request with a huge history cannot loop for long. */
+const MAX_REVIEW_PAGES = 10;
+
+// Reviews come oldest first, so the newest, which decide whether the pull request can merge,
+// are on the last page. Read every page and keep the latest PER_PAGE.
+async function allReviews(octokit: Octokit, input: Input): Promise<ReviewSummary[]> {
+  const all: ReviewSummary[] = [];
+  for (let page = 1; page <= MAX_REVIEW_PAGES; page++) {
+    const { data } = await octokit.pulls.listReviews({ owner: input.owner, repo: input.repo, pull_number: input.pr_number, per_page: PER_PAGE, page });
+    all.push(...data);
+    if (data.length < PER_PAGE) break;
+  }
+  return all;
+}
+
 /** The reviews section: every submitted or pending review, or why they could not be read. */
 async function reviewsOf(octokit: Octokit, input: Input): Promise<string[]> {
   try {
-    const { data } = await octokit.pulls.listReviews({ owner: input.owner, repo: input.repo, pull_number: input.pr_number, per_page: PER_PAGE });
-    const reviews: ReviewSummary[] = data;
-    const more = reviews.length === PER_PAGE ? ` (showing the first ${String(PER_PAGE)})` : "";
+    const reviews = await allReviews(octokit, input);
     if (reviews.length === 0) return ["Reviews: none"];
-    return [`Reviews: ${String(reviews.length)}${more}`, ...reviews.map(reviewLine)];
+    const more = reviews.length > PER_PAGE ? ` (showing the latest ${String(PER_PAGE)})` : "";
+    return [`Reviews: ${String(reviews.length)}${more}`, ...reviews.slice(-PER_PAGE).map(reviewLine)];
   } catch (error) {
     const status = httpStatus(error);
     return [`Reviews: could not be read${status === undefined ? "" : ` [${String(status)}]`}. The pull request itself is above.`];
@@ -82,7 +96,7 @@ export function createGetPullRequestTool(octokit: Octokit): Tool<Input> {
           ...(await reviewsOf(octokit, input)),
           `URL: ${pr.html_url}`,
           "",
-          pr.body ?? "(no description)",
+          capBody(pr.body ?? "(no description)"),
         ];
 
         return { content: lines.join("\n") };
