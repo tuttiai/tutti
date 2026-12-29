@@ -289,6 +289,12 @@ RUN mkdir /work && chown tutti:tutti /work
 # here so an empty named volume mounted at /state inherits the ownership.
 RUN mkdir /state && chown tutti:tutti /state
 
+# Where one shared CLI sign-in lives (CODEX_HOME=/login for codex-cli,
+# TUTTI_GEMINI_CLI_HOME=/login for gemini-cli). Made here so a fresh named
+# volume mounted at /login inherits the ownership, which the CLIs need to
+# rewrite refreshed tokens.
+RUN mkdir /login && chown tutti:tutti /login
+
 ENV NODE_ENV=production
 ENV TUTTI_CHROMIUM_PATH=/usr/bin/chromium
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
@@ -306,6 +312,26 @@ RUN if [ -n "$CLAUDE_CODE_VERSION" ]; then \
       npm cache clean --force; \
     fi
 ENV USE_BUILTIN_RIPGREP=0
+
+# Opt-in: the OpenAI Codex CLI, for TUTTI_PROVIDER=codex-cli. Pin an exact
+# version; the provider's flag list is tied to the one it was written against
+# (0.180.0). Signs in from $CODEX_HOME/auth.json at run time; nothing is baked in.
+#   docker build --build-arg CODEX_VERSION=0.180.0 -t tutti-server:codex .
+ARG CODEX_VERSION=""
+RUN if [ -n "$CODEX_VERSION" ]; then \
+      npm install -g "@openai/codex@${CODEX_VERSION}" && \
+      npm cache clean --force; \
+    fi
+
+# Opt-in: the Google Gemini CLI, for TUTTI_PROVIDER=gemini-cli. Pin an exact
+# version (the provider was written against 0.74.1). Signs in from
+# oauth_creds.json under TUTTI_GEMINI_CLI_HOME at run time.
+#   docker build --build-arg GEMINI_CLI_VERSION=0.74.1 -t tutti-server:gemini .
+ARG GEMINI_CLI_VERSION=""
+RUN if [ -n "$GEMINI_CLI_VERSION" ]; then \
+      npm install -g "@google/gemini-cli@${GEMINI_CLI_VERSION}" && \
+      npm cache clean --force; \
+    fi
 
 USER tutti
 

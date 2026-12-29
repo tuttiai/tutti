@@ -5,6 +5,7 @@ import type { ChatMessage, ChatRequest, ContentBlock, ToolDefinition } from "@tu
 
 import { attachMedia } from "./claude-code-media.js";
 import type { ShownBlock } from "./claude-code-media.js";
+import { describeTool, hasTools, oneLinePerMessage } from "./cli-prompt-parts.js";
 
 /*
  * Claude Code runs its own agent loop and owns its own tools, so it cannot be
@@ -113,11 +114,6 @@ function withCall(block: ShownBlock, calls: Map<string, { name: string; input: u
   return call ? { ...block, tool: call.name, tool_input: call.input } : block;
 }
 
-// Compact JSON: indentation is paid for in tokens on every turn and tells the model nothing.
-function oneLinePerMessage(messages: readonly unknown[]): string {
-  return messages.map((message) => JSON.stringify(message)).join("\n");
-}
-
 /**
  * JSON Schema for the model's structured reply, passed as `--json-schema`.
  * Tool names are an enum, so the model cannot request a tool that does not
@@ -196,12 +192,4 @@ export function parseReply(
     blocks.push({ type: "tool_use", id: `toolu_cc_${randomUUID()}`, name: call.name, input: call.input });
   }
   return blocks;
-}
-
-function hasTools(request: ChatRequest): boolean {
-  return (request.tools?.length ?? 0) > 0;
-}
-
-function describeTool(tool: ToolDefinition): Record<string, unknown> {
-  return { name: tool.name, description: tool.description, input_schema: tool.input_schema };
 }
