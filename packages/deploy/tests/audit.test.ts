@@ -129,6 +129,26 @@ describe("secrets never reach a bundle", () => {
     expect(__INTERNAL.SECRET_LIKE_PATTERNS.some((p) => p.test("https://task-management-service.internal"))).toBe(false);
   });
 
+  it("recognises every GitHub token format, including stateless installation tokens", () => {
+    const b62 = "aB3xZ9".repeat(6).slice(0, 36);
+    const jwt = "eyJhbGciOiJSUzI1NiJ9" + "." + "eyJpc3MiOiIxMjM0NTY3In0" + "." + "c2lnbmF0dXJl-_x".repeat(8);
+    const samples = [
+      "ghp" + "_" + b62,
+      "gho" + "_" + b62,
+      "ghu" + "_" + b62,
+      "ghs" + "_" + b62,
+      "ghr" + "_" + b62,
+      "github" + "_pat_" + "11AAAAAAA0" + "_" + "x".repeat(59),
+      "ghs" + "_" + "1234567" + "_" + jwt,
+      "ghs" + "_" + "Iv1abc123" + "_" + jwt,
+      "token\n" + "ghs" + "_" + "1234567" + "_" + jwt,
+    ];
+    for (const sample of samples) {
+      expect(__INTERNAL.SECRET_LIKE_PATTERNS.some((p) => p.test(sample))).toBe(true);
+    }
+    expect(__INTERNAL.SECRET_LIKE_PATTERNS.some((p) => p.test("ghs_this_is_a_long_snake_case_identifier"))).toBe(false);
+  });
+
   it("the Daytona bundle keeps .env files out of git, as the Docker one keeps them out of the image", () => {
     const ignore = buildDaytonaGitignore().split("\n");
     expect(ignore).toContain(".env");
