@@ -252,7 +252,7 @@ describe("AgentRouter", () => {
         return textResponse(`[${route?.match ?? "unknown"}] ok`);
       }),
       async *stream(): AsyncIterable<StreamChunk> {
-        yield { type: "text", text: "stub" } as StreamChunk;
+        yield { type: "text", text: "stub" };
       },
     };
   }
@@ -515,7 +515,7 @@ describe("AgentRouter", () => {
       const provider: LLMProvider = {
         chat: vi.fn(() => Promise.reject("string-rejection")),
         async *stream(): AsyncIterable<StreamChunk> {
-          yield { type: "text", text: "stub" } as StreamChunk;
+          yield { type: "text", text: "stub" };
         },
       };
       const router = new AgentRouter(createParallelScore(provider, ["a"]));

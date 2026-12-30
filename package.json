@@ -29,8 +29,8 @@
     "eslint": "^10.2.0",
     "eslint-plugin-security": "^4.0.0",
     "tsup": "8.5.1",
-    "tsx": "4.21.0",
-    "turbo": "2.9.5",
+    "tsx": "4.23.17",
+    "turbo": "2.9.16",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.58.1",
     "vitest": "5.0.5"

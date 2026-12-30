@@ -14,7 +14,6 @@ import type {
   ChatResponse,
   LLMProvider,
   ScoreConfig,
-  StreamChunk,
   SessionStore,
 } from "@tuttiai/types";
 
@@ -56,10 +55,10 @@ export function createMockProvider(
       const r = next();
       for (const block of r.content) {
         if (block.type === "text") {
-          yield { type: "text", text: block.text } as StreamChunk;
+          yield { type: "text", text: block.text };
         }
       }
-      yield { type: "usage", usage: r.usage, stop_reason: r.stop_reason } as StreamChunk;
+      yield { type: "usage", usage: r.usage, stop_reason: r.stop_reason };
     },
   };
 }

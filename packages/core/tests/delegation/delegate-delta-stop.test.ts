@@ -27,8 +27,7 @@ function trackStreamListeners(runtime: TuttiRuntime): { live: () => number; peak
       off();
     };
   };
-  // Safe: `tracked` has the runtime shape of `on`; only its generic signature differs.
-  vi.spyOn(bus, "on").mockImplementation(tracked as typeof bus.on);
+  vi.spyOn(bus, "on").mockImplementation(tracked);
   return { live: () => live, peak: () => peak };
 }
 

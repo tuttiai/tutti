@@ -54,5 +54,5 @@ export type SocketModeFactory = (appToken: string) => SocketModeClientLike;
  * to avoid leaking the wider EventEmitter surface into the wrapper.
  */
 export function defaultSocketModeFactory(appToken: string): SocketModeClientLike {
-  return new SocketModeClient({ appToken }) as unknown as SocketModeClientLike;
+  return new SocketModeClient({ appToken });
 }

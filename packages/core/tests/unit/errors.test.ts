@@ -21,7 +21,7 @@ import {
   textResponse,
   simpleAgent,
 } from "../helpers/mock-provider.js";
-import type { LLMProvider, StreamChunk } from "@tuttiai/types";
+import type { LLMProvider } from "@tuttiai/types";
 
 // ── Error properties ───────────────────────────────────────────
 
@@ -286,8 +286,8 @@ describe("Retry logic in AgentRunner", () => {
         return textResponse("Recovered");
       }),
       async *stream() {
-        yield { type: "text", text: "x" } as StreamChunk;
-        yield { type: "usage", usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: "end_turn" } as StreamChunk;
+        yield { type: "text", text: "x" };
+        yield { type: "usage", usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: "end_turn" };
       },
     };
     const events = new EventBus();

@@ -152,7 +152,7 @@ describe("GET /realtime (WebSocket)", () => {
 
   beforeEach(() => {
     FakeOpenAISocket.reset();
-    originalWs = globalThis.WebSocket as typeof globalThis.WebSocket | undefined;
+    originalWs = globalThis.WebSocket;
     // Override the global WebSocket the realtime client uses so it
     // never dials the real OpenAI endpoint during tests.
     (globalThis as { WebSocket?: unknown }).WebSocket = FakeOpenAISocket;

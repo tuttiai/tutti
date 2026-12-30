@@ -47,7 +47,7 @@ function makeMockBot(): MockBot {
   });
   const bot: MockBot = {
     telegram: api,
-    on: on as unknown as MockBot["on"],
+    on,
     launch: vi.fn(async () => {
       await new Promise(() => {});
     }),

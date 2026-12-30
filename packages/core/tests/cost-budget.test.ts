@@ -92,7 +92,7 @@ describe("Per-run cost budget", () => {
       usage: { input_tokens: 1000, output_tokens: 0 },
     };
     const provider = createMockProvider([
-      { ...mediumResponse(), stop_reason: "tool_use" as const, content: [{ type: "tool_use", id: "t1", name: "noop", input: {} }] } as ChatResponse,
+      { ...mediumResponse(), stop_reason: "tool_use" as const, content: [{ type: "tool_use", id: "t1", name: "noop", input: {} }] },
       second,
     ]);
     // No actual tool — but max_tool_calls keeps the run going without error
@@ -110,7 +110,7 @@ describe("Per-run cost budget", () => {
         content: [{ type: "text", text: "hi" }],
         stop_reason: "end_turn",
         usage: { input_tokens: 1000, output_tokens: 400 },
-      } as ChatResponse,
+      },
     ]);
     const score = makeScore(oneShot, { max_cost_usd: 0.01 });
     const runtime = new TuttiRuntime(score);

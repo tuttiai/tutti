@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ToolContext } from "@tuttiai/types";
-import type { DiscordClient, DiscordClientLike, DiscordMessageLike } from "../src/client.js";
+import type { DiscordClient, DiscordMessageLike } from "../src/client.js";
 import { DiscordClientWrapper, createDiscordClient } from "../src/client.js";
 import { createPostMessageTool } from "../src/tools/post-message.js";
 import { createEditMessageTool } from "../src/tools/edit-message.js";
@@ -55,7 +55,7 @@ beforeEach(() => {
   raw.login.mockResolvedValue("t");
   client = {
     kind: "ready",
-    wrapper: new DiscordClientWrapper("t", () => raw as unknown as DiscordClientLike),
+    wrapper: new DiscordClientWrapper("t", () => raw),
   };
 });
 
@@ -120,7 +120,7 @@ describe("credential redaction", () => {
     const secret = "plainsecret-987654321";
     client = {
       kind: "ready",
-      wrapper: new DiscordClientWrapper(secret, () => raw as unknown as DiscordClientLike),
+      wrapper: new DiscordClientWrapper(secret, () => raw),
       secrets: [secret],
     };
     raw.channels.fetch.mockRejectedValue(new Error(`Authorization ${secret} rejected`));

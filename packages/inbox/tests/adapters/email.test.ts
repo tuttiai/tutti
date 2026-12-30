@@ -56,10 +56,10 @@ function makeMockImap(): MockImap {
   return {
     connect: vi.fn(async () => undefined),
     mailboxOpen: vi.fn(async () => ({ path: "INBOX" })),
-    fetch: fetch as unknown as MockImap["fetch"],
+    fetch,
     messageFlagsAdd: vi.fn(async () => undefined),
     logout: vi.fn(async () => undefined),
-    on: on as unknown as MockImap["on"],
+    on,
     emitExists: async () => {
       if (!listener) throw new Error("no exists listener");
       await listener();
@@ -87,7 +87,7 @@ function makeMockSmtp(): MockSmtp {
 }
 
 function makeParser(parsed: Partial<ParsedMailLike>): ParseFn {
-  return async () => ({ ...parsed }) as ParsedMailLike;
+  return async () => ({ ...parsed });
 }
 
 function makeImapMessage(uid: number, source: string = "raw"): ImapMessage {
@@ -252,7 +252,7 @@ describe("EmailInboxAdapter", () => {
       ...baseConn,
       imapFactory: () => imap,
       smtpFactory: () => smtp,
-      parser: parser as ParseFn,
+      parser,
       maxBodyChars: 1_000_000,
     });
     const handler = vi.fn();
@@ -284,7 +284,7 @@ describe("EmailInboxAdapter", () => {
       ...baseConn,
       imapFactory: () => imap,
       smtpFactory: () => smtp,
-      parser: parser as ParseFn,
+      parser,
       maxBodyChars: 500_000, // 1.5 MB > 500k * 2 — must short-circuit on SIZE
     });
     const handler = vi.fn();
@@ -383,7 +383,7 @@ describe("EmailInboxAdapter", () => {
         from: { value: [fixedFrom] },
         text: "x",
         messageId: `<m-${counter}@u>`,
-      } as ParsedMailLike;
+      };
     };
     const adapter = new EmailInboxAdapter(
       {

@@ -33,7 +33,7 @@ function makeChannel(id: string = "C42"): MockChannel {
     name: "general",
     guildId: null,
     send: vi.fn(async () => ({})),
-    messages: { fetch: vi.fn() } as unknown as MockChannel["messages"],
+    messages: { fetch: vi.fn() },
   };
 }
 
@@ -49,7 +49,7 @@ function makeMockClient(channel: MockChannel = makeChannel()): MockClient {
     login: vi.fn(async () => "ok"),
     on: vi.fn((event: "messageCreate", l: (m: DiscordMessageLike) => void | Promise<void>) => {
       if (event === "messageCreate") listener = l;
-    }) as unknown as MockClient["on"],
+    }),
     emitMessage: async (msg) => {
       if (!listener) throw new Error("no messageCreate handler");
       await listener(msg);
@@ -73,7 +73,7 @@ function makeMessage(overrides: Partial<DiscordMessageLike> = {}): DiscordMessag
     edit: vi.fn(),
     delete: vi.fn(),
     react: vi.fn(),
-  } as DiscordMessageLike;
+  };
 }
 
 function makeFactory(client: MockClient): ClientFactory {

@@ -6,7 +6,6 @@ import type {
   ChatResponse,
   LLMProvider,
   Permission,
-  StreamChunk,
   Tool,
   ToolContext,
 } from "@tuttiai/types";
@@ -56,7 +55,7 @@ function sequencedProvider(responses: ChatResponse[]): LLMProvider & {
         type: "usage",
         usage: { input_tokens: 0, output_tokens: 0 },
         stop_reason: "end_turn",
-      } as StreamChunk;
+      };
     },
   };
 }
