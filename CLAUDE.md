@@ -51,6 +51,7 @@ Before every edit, verify all of the following:
 - [ ] Conventional Commit message with the package scope
 - [ ] No `console.log` — use the pino logger
 - [ ] CHANGELOG.md updated under `[Unreleased]`
+- [ ] No obfuscated or padded blob added to a config file — see **Source integrity**
 
 ---
 
@@ -125,6 +126,45 @@ const AgentConfigSchema: z.ZodType<AgentConfig> = z.object({ /* … */ });
 ## Security
 
 Every rule here blocks a merge.
+
+### Source integrity: check before every commit and every PR
+
+A config file a toolchain loads (`eslint.config.js`, `astro.config.mjs`, `vite.config.ts` and the
+like) is a Node module, so code hidden in one runs on an ordinary `npm run lint` or build.
+
+The route to understand is this one: **a merge commit is recreated with a payload and pushed over
+the real one.** The content is in neither parent, so it never appears in the PR's "Files changed"
+tab, because GitHub diffs a branch against its base, not the merge result. Reading the PR diff
+will not catch it, however carefully it is read.
+
+`scripts/hooks/source-integrity.mjs` in the workspace runs automatically before any
+`git commit`, `git push` or `gh pr create` and checks two things:
+
+| Check | What it looks for |
+|---|---|
+| Payload | Obfuscation structure anywhere, plus `eval`, `createRequire`, process spawning **in a file a toolchain executes** |
+| Evil merge | Any merge commit in the outgoing range that changes a file present in **neither** parent |
+
+It denies on conclusive evidence in an executable config and asks on everything else, because a
+legitimate conflict resolution is indistinguishable from an evil merge.
+
+**What you must do, whether or not the hook fires:**
+
+- **Never dismiss an integrity prompt without opening the file.** Scroll to the end of the flagged
+  line. Payloads of this kind are padded with whitespace so they sit off the right-hand edge of
+  the editor.
+- **If it fires, stop.** Do not run the project's lint, build, dev server or tests until the file
+  is clean. Those are the triggers, not the defence.
+- **Read a config file's first and last lines** whenever you touch one. A `createRequire(import.meta.url)`
+  prologue in an ESM config is the prologue such a payload needs and almost nothing else does.
+- **Never add an obfuscated, minified or base64 blob to a config file.** If a tool genuinely needs
+  one, it goes in its own file with a comment saying where it came from.
+- **A clean PR diff is not evidence the merge is clean.** To check a merge, use
+  `git show --cc <sha>`, which shows only what differs from every parent.
+
+The hook is a net, not a guarantee. It matches the payloads in its test fixtures
+(`scripts/test-integrity.mjs`), and a different obfuscator will need a new pattern, so **a quiet
+hook is not a clean bill of health.**
 
 ### Secrets
 
@@ -305,6 +345,8 @@ other automated-authorship marker — to any commit, PR body, amend, or rebase m
 - [ ] CHANGELOG.md updated
 - [ ] Docs updated if behaviour changed
 - [ ] No `.env` committed, no `console.log`, no TODO/FIXME, no commented-out code
+- [ ] Source-integrity check passed, and any prompt it raised was opened and read, not dismissed
+- [ ] `git show --cc <merge>` clean for every merge commit you are pushing
 
 ### Versioning
 
@@ -408,7 +450,7 @@ packages/realtime/       @tuttiai/realtime       Realtime voice/audio
 packages/personalities/  @tuttiai/personalities  12 system-prompt presets  [UNCOMMITTED]
 packages/tutti-ai/       tutti-ai                Thin wrapper re-exporting the CLI binary
 
-voices/filesystem/   7 tools    voices/github/      10 tools   voices/playwright/  12 tools
+voices/filesystem/   7 tools    voices/github/      13 tools   voices/playwright/  12 tools
 voices/mcp/          dynamic    voices/web/          3 tools   voices/sandbox/      4 tools
 voices/slack/       11 tools    voices/discord/     11 tools   voices/telegram/     4 tools
 voices/email/        3 tools    voices/whatsapp/     2 tools   voices/postgres/     8 tools
@@ -443,8 +485,10 @@ Dependency direction: `types ← core ← cli`, `types ← voices`.
 | `packages/server`, `router`, `deploy`, `realtime`, `voices/*` | 80 | 80 | 70 |
 | `packages/cli` | 70 | 60 | 55 |
 
-`packages/types` and `packages/studio` currently have **no tests and no vitest config**. That is
-a gap, not a policy.
+`packages/types` and `packages/studio` have vitest configs at 90 / 90 / 80, scoped to the modules
+that carry runtime code: the Zod schemas in `types`, and the event guard, replay export and error
+boundary in `studio`. Studio's React views are not covered, because they need a DOM environment
+the package does not install (checked 2026-12-06).
 
 ## Error hierarchy
 
@@ -503,9 +547,12 @@ Experimental features are gated behind `ScoreConfig.experimental`, and graduate 
 | `@tuttiai/types` bundle | < 50 KB |
 | `@tuttiai/core` bundle | < 500 KB excluding SDK clients |
 
-Tool calls returned together execute in parallel. Tool results truncate at 8,000 characters
-(`AgentConfig.max_tool_result_chars`). Per-tool timeouts come from `AgentConfig.tool_timeout_ms`.
-`InMemorySessionStore` caps at 1,000 sessions (`maxSessions`) and evicts anything over 24 h old.
+Tool calls returned together execute in parallel. Tool results enter the conversation whole
+unless the agent sets `AgentConfig.context.max_tool_result_chars`, which is off by default (an
+8,000-character cap was documented here until 2026-10-05 and never existed).
+Per-tool timeouts come from `AgentConfig.tool_timeout_ms`.
+`InMemorySessionStore` takes `max_sessions` (default 1,000) and `idle_ttl_ms` (default 24 h); it had
+neither before tutti#36. `PostgresSessionStore` continues a session only through `load()`.
 
 ## Before opening a PR
 
@@ -519,9 +566,12 @@ npm run lint
 
 `@tuttiai/playwright` is excluded because its tests need a real browser.
 
-**Validate build-graph changes on a cold tree** — `rm -rf node_modules */*/dist && npm ci &&
-npm run typecheck`. Cycle bugs are invisible against stale local `.d.ts` files and have twice
-only failed in CI.
+**Validate build-graph changes on a cold tree**: `rm -rf node_modules */*/dist && npm ci`, then
+`npx turbo run build --force` and `npx turbo run typecheck --force`. Cycle bugs are invisible
+against stale local `.d.ts` files and have twice only failed in CI. The `--force` is not optional:
+turbo's cache lives in `.turbo/cache`, which neither `rm` touches, so without it every `dist` is
+restored rather than rebuilt. On 2026-12-29 the recipe without it came back `32 cached, 32 total`
+in 300 ms and proved nothing. Check that turbo's `Cached:` line says 0.
 
 ## Releasing
 
@@ -532,7 +582,7 @@ it is the headline `npm install -g tutti-ai` path and drifts silently when skipp
 
 ## Known traps
 
-- **The run pipeline spans `agent-runner.ts` (1,208 lines) and `src/run/`.** Read
+- **The run pipeline spans `agent-runner.ts` (1,863 lines on 2026-12-06) and `src/run/`.** Read
   `knowledge/projects/tutti/architecture/agent-loop.md` before touching either — the loop
   communicates through an explicit `RunLoopState` / `RunLoopContext` / `RunLoopDeps` contract in
   `run/state.ts`, and phases must not reach past it. 24 test files exercise this code; for a
@@ -540,3 +590,21 @@ it is the headline `npm install -g tutti-ai` path and drifts silently when skipp
 - **The build graph is cycle-prone.** Any core → voice edge breaks turbo.
 - **esbuild strips the `node:` prefix**, which is why `core/tsup.config.ts` rewrites
   `node:sqlite` back in after bundling. Do not "tidy" that hook away.
+- **turbo stays at 2.9.16** (tutti#234, 2026-12-29). From 2.9.17, `dependsOn: ["^build"]` no
+  longer follows `peerDependencies`. Every voice and `@tuttiai/inbox` names core and types only as
+  peers, so a newer turbo builds them before core exists, and their DTS step fails with
+  "Cannot find module '@tuttiai/core'", which names neither turbo nor the graph. Checked on
+  2.9.17, 2.9.18, 2.10.0, 2.10.13, 2.11.0 and 2.11.18. Before accepting a turbo bump (Dependabot
+  will propose one), compare the task dependencies from
+  `npx -y -p turbo@<version> turbo run build --filter=@tuttiai/sentry --dry=json --skip-infer`
+  against the current version's. Moving past 2.9.16 needs the voices to list core and types as
+  devDependencies too.
+- **Lint runs close to Node's heap limit.** From typescript-eslint 8.72.1, a one-off run (the CLI,
+  CI) builds a separate TypeScript program per tsconfig, each with its own copy of every
+  declaration file. That took `npm run lint` from 3.9 GB of heap to 8.5 GB, past Node's default
+  limit of about 4.2 GB, and it died with a heap error. `eslint.config.mjs` sets
+  `disallowAutomaticSingleRunInference: true` to keep the project service's shared registry, and
+  lint peaks at 3.8 GB (tutti#234, 2026-12-29). That leaves little headroom. If lint runs out of
+  memory again, look for what grew before raising `--max-old-space-size`, and measure with
+  `v8.getHeapStatistics()` rather than RSS: macOS compresses memory, so RSS reported 2 GB for a
+  run whose heap peaked at 4 GB.
