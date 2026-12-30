@@ -150,6 +150,83 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       }
     },
+    "gcloud": {
+      "package": "@tuttiai/gcloud",
+      "version": "0.1.0",
+      "description": "Tutti voice: read Google Cloud logs, Cloud Logging entries and the linked BigQuery dataset, read-only with a service account key",
+      "required_permissions": [
+        "network"
+      ],
+      "lossy": false,
+      "unexpressed_rules": [],
+      "config": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$",
+            "description": "The Google Cloud project id whose logs are read."
+          },
+          "log_view": {
+            "type": "string",
+            "pattern": "^locations\\/[a-z0-9-]+\\/buckets\\/[A-Za-z0-9_-]+\\/views\\/[A-Za-z0-9_-]+$",
+            "description": "The log view to read, as locations/<location>/buckets/<bucket>/views/<view>. Defaults to locations/global/buckets/_Default/views/_AllLogs."
+          },
+          "dataset": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,1023}$",
+            "description": "The BigQuery dataset linked to the log bucket. Without it query_logs answers that no dataset is configured."
+          },
+          "service_account_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "The service account key file's JSON text. Falls back to the GCLOUD_SERVICE_ACCOUNT_KEY environment variable. Give the account only Logs View Accessor on the view, BigQuery Job User, and BigQuery Data Viewer on the dataset."
+          },
+          "max_entries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Most log entries one read returns. Defaults to 100; at most 500."
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Most rows one query returns. Defaults to 100; at most 500."
+          },
+          "max_window_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 744,
+            "description": "Longest time window one log read may span, in hours. Defaults to 168; at most 744."
+          },
+          "max_bytes_scanned": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 214748364800,
+            "description": "Most bytes one query may scan, checked by a dry run first and enforced again when it runs. Defaults to 20 GiB; at most 200 GiB."
+          },
+          "query_timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300000,
+            "description": "How long a query may run before the voice gives up. Defaults to 30000; at most 300000."
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 40000,
+            "description": "Most characters any one answer holds, with a marker when more was cut. Defaults to 12000; between 500 and 40000."
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
     "github": {
       "package": "@tuttiai/github",
       "version": "0.2.0",

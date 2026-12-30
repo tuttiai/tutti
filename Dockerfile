@@ -19,6 +19,7 @@ COPY packages/tutti-ai/package.json   packages/tutti-ai/
 COPY voices/discord/package.json      voices/discord/
 COPY voices/email/package.json        voices/email/
 COPY voices/filesystem/package.json   voices/filesystem/
+COPY voices/gcloud/package.json       voices/gcloud/
 COPY voices/github/package.json       voices/github/
 COPY voices/knowledge/package.json    voices/knowledge/
 COPY voices/linear/package.json       voices/linear/
@@ -82,6 +83,10 @@ COPY voices/email/tsup.config.ts       voices/email/
 COPY voices/filesystem/src/            voices/filesystem/src/
 COPY voices/filesystem/tsconfig.json   voices/filesystem/
 COPY voices/filesystem/tsup.config.ts  voices/filesystem/
+
+COPY voices/gcloud/src/              voices/gcloud/src/
+COPY voices/gcloud/tsconfig.json       voices/gcloud/
+COPY voices/gcloud/tsup.config.ts      voices/gcloud/
 
 COPY voices/github/src/                voices/github/src/
 COPY voices/github/tsconfig.json       voices/github/
@@ -177,6 +182,7 @@ COPY packages/tutti-ai/package.json   packages/tutti-ai/
 COPY voices/discord/package.json      voices/discord/
 COPY voices/email/package.json        voices/email/
 COPY voices/filesystem/package.json   voices/filesystem/
+COPY voices/gcloud/package.json       voices/gcloud/
 COPY voices/github/package.json       voices/github/
 COPY voices/knowledge/package.json    voices/knowledge/
 COPY voices/linear/package.json       voices/linear/
@@ -244,6 +250,8 @@ COPY --from=deps    /app/voices/email/package.json      voices/email/
 COPY --from=builder /app/voices/email/dist              voices/email/dist
 COPY --from=deps    /app/voices/filesystem/package.json voices/filesystem/
 COPY --from=builder /app/voices/filesystem/dist         voices/filesystem/dist
+COPY --from=deps    /app/voices/gcloud/package.json     voices/gcloud/
+COPY --from=builder /app/voices/gcloud/dist             voices/gcloud/dist
 COPY --from=deps    /app/voices/github/package.json     voices/github/
 COPY --from=builder /app/voices/github/dist             voices/github/dist
 COPY --from=deps    /app/voices/knowledge/package.json  voices/knowledge/

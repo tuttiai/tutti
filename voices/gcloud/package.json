@@ -1,0 +1,51 @@
+{
+  "name": "@tuttiai/gcloud",
+  "version": "0.1.0",
+  "description": "Tutti voice: read Google Cloud logs, Cloud Logging entries and the linked BigQuery dataset, read-only with a service account key",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@tuttiai/core": ">=0.24.0",
+    "@tuttiai/types": ">=0.14.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tuttiai/tutti",
+    "directory": "voices/gcloud"
+  },
+  "homepage": "https://tutti-ai.com",
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "gcloud",
+    "google-cloud",
+    "logging",
+    "bigquery",
+    "read-only",
+    "voice"
+  ]
+}

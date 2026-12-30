@@ -176,6 +176,7 @@ that voice's own `.strict()` config schema, credentials included:
 | `linear` | `network`, plus `filesystem` when `files_dir` is set | `api_key` |
 | `metabase` | `network` | `api_key`, beside the instance `url` |
 | `sentry` | `network` | `auth_token`, beside the region `base_url` and the `org` |
+| `gcloud` | `network` | `service_account_key`, beside the `project` |
 | `mcp` | `network` | none; `server` is a command the image runs |
 | `playwright` | `network`, `browser` | none |
 | `filesystem` | `filesystem` | none |

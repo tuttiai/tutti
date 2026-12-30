@@ -1,0 +1,83 @@
+---
+title: "Google Cloud Logs Voice"
+description: "@tuttiai/gcloud: read Cloud Logging entries and query the linked BigQuery dataset, read-only, with a service account key"
+sidebar:
+  order: 21
+---
+
+The Google Cloud logs voice lets an agent read Cloud Logging entries and query the BigQuery
+dataset linked to a log bucket, with one service account key. Both tools read. The voice signs
+its own token with `node:crypto` and adds no dependency beyond `zod`.
+
+## Installation
+
+```bash
+npx tutti-ai add gcloud
+```
+
+## Required permissions
+
+```ts
+permissions: ["network"]
+```
+
+## Required environment variables
+
+| Var | Description |
+| --- | ----------- |
+| `GCLOUD_SERVICE_ACCOUNT_KEY` | The service account key file's JSON text, unless `service_account_key` is passed |
+
+Use a dedicated service account with only **Logs View Accessor** on the log view, **BigQuery Job
+User** on the project and **BigQuery Data Viewer** on the linked dataset. The voice also asks
+Google for the `cloud-platform.read-only` scope, so the token cannot write whatever roles the
+account holds later. A key pasted on one line works.
+
+## Configuration
+
+```ts
+import { SecretsManager } from "@tuttiai/core";
+import { GcloudVoice } from "@tuttiai/gcloud";
+
+new GcloudVoice({
+  project: "my-project-123", // required
+  log_view: "locations/global/buckets/_Default/views/_AllLogs", // optional; this is the default
+  dataset: "my_logs_linked", // optional; needed for query_logs
+  service_account_key: SecretsManager.optional("GCLOUD_SERVICE_ACCOUNT_KEY"), // optional; falls back to the variable
+  max_entries: 100, // optional; at most 500
+  max_rows: 100, // optional; at most 500
+  max_window_hours: 168, // optional; at most 744
+  max_bytes_scanned: 21_474_836_480, // optional; 20 GiB, at most 200 GiB
+  query_timeout_ms: 30_000, // optional; at most 300000
+  max_chars: 12_000, // optional; 500 to 40000
+});
+```
+
+## Tools
+
+| Tool | Destructive | Description |
+|---|---|---|
+| `read_log_entries` | no | One page of entries for a Cloud Logging filter inside a time window |
+| `query_logs` | no | One GoogleSQL SELECT over the linked dataset, dry-run first |
+
+`read_log_entries` composes `timestamp >= "<from>" AND timestamp < "<to>" AND (<filter>)`, so it
+refuses a filter with a `--` comment outside a string, and one whose parentheses or quotes are
+unbalanced (`a) OR (b` would leave the window),
+a window that is not forward, and a window longer than `max_window_hours`. It reads one page and
+says when more exist.
+
+## The query guard
+
+There is no SQL lexer here. The guard is BigQuery's own parser, reached through a dry run, plus a
+credential that can only read. The dry run must report a `SELECT`, tables only in the configured
+dataset, and a scan within `max_bytes_scanned`; the real run sets `maximumBytesBilled` to the same
+limit. Checked against the live API on 2026-12-30: a plain SELECT reports `SELECT`;
+`SELECT 1; SELECT 2` reports `SCRIPT`; `CREATE TABLE` in a linked dataset is refused by BigQuery
+itself (HTTP 400, "Linked datasets are read-only"); a SELECT over another dataset lists that
+dataset in `referencedTables`; an `INFORMATION_SCHEMA` view is listed there under its dataset; a `#legacySQL` prefix is refused by BigQuery itself when the request says `useLegacySql: false`; and `EXTERNAL_QUERY` needs a connection the service account is not given.
+
+## Credentials and untrusted data
+
+The key's `token_uri` must be exactly `https://oauth2.googleapis.com/token`. Only that host,
+`logging.googleapis.com` and `bigquery.googleapis.com` are called, with no redirects. The key, the
+signed assertion and the access token never appear in an answer, an error or a log line. Log
+content is written by whoever calls the service, so every answer is marked as untrusted data.

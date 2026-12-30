@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+**`@tuttiai/gcloud`: read Google Cloud logs, read-only, with a service account key** (`voice/gcloud`, `server`, `docs`). An agent investigating an incident could read Sentry but not the logs behind it. The new voice reads Cloud Logging and the BigQuery dataset linked to the log bucket, signs its own token with `node:crypto`, and adds no dependency beyond `zod`.
+
+- **Two read-only tools.** `read_log_entries` reads one page of entries for a filter in a bounded time window, refusing a filter with unbalanced parentheses or quotes because it is wrapped in the window. `query_logs` runs one GoogleSQL SELECT over the linked dataset.
+- **BigQuery is the SQL guard.** A dry run must report a `SELECT`, tables only in the configured dataset and a scan within `max_bytes_scanned`; the real run repeats the limit as `maximumBytesBilled`. There is no SQL lexer.
+- **Credentials stay contained.** The key's `token_uri` must be exactly `https://oauth2.googleapis.com/token`, the scope is `cloud-platform.read-only`, only three fixed Google hosts are called with no redirects, and the key, assertion and token are scrubbed from every answer.
+- **Untrusted output.** Every answer says log content is written by whoever calls the service; control characters are stripped and URL query strings are left out.
+- The stock server image registers it as the `gcloud` voice.
+
 ## v0.27.0 - zod 4, Codex and Gemini CLI providers, six new voices (2026-12-30)
 
 Released as `@tuttiai/cli` 0.24.0, `@tuttiai/core` 0.24.0, `@tuttiai/deploy` 0.3.0, `@tuttiai/discord` 0.2.0, `@tuttiai/email` 0.2.0, `@tuttiai/filesystem` 0.2.0, `@tuttiai/github` 0.3.0, `@tuttiai/inbox` 0.2.0, `@tuttiai/knowledge` 0.2.0, `@tuttiai/linear` 0.2.0, `@tuttiai/mcp` 0.2.0, `@tuttiai/metabase` 0.2.0, `@tuttiai/notion` 0.2.0, `@tuttiai/playwright` 0.2.0, `@tuttiai/postgres` 0.2.0, `@tuttiai/rag` 0.2.0, `@tuttiai/realtime` 0.2.0, `@tuttiai/router` 0.2.0, `@tuttiai/sandbox` 0.2.0, `@tuttiai/sender` 0.2.0, `@tuttiai/sentry` 0.2.0, `@tuttiai/server` 0.6.0, `@tuttiai/skills` 0.2.0, `@tuttiai/slack` 0.2.0, `@tuttiai/stripe` 0.2.0, `@tuttiai/telegram` 0.2.0, `@tuttiai/telemetry` 0.5.0, `@tuttiai/twitter` 0.2.0, `@tuttiai/types` 0.14.0, `@tuttiai/web` 0.2.0, `@tuttiai/whatsapp` 0.2.0, `tutti-ai` 0.27.0. `@tuttiai/knowledge`, `linear`, `metabase`, `notion`, `sender` and `sentry` are published for the first time.
