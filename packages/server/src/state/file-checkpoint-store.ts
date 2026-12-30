@@ -14,7 +14,7 @@ import { SESSION_ID_PATTERN, createLogger } from "@tuttiai/core";
 import type { Checkpoint, CheckpointStore } from "@tuttiai/core";
 import type { ChatMessage } from "@tuttiai/types";
 
-import { attempt, removeStrayTemps, writeFileAtomic } from "./atomic-write.js";
+import { attempt, pathInside, removeStrayTemps, writeFileAtomic } from "./atomic-write.js";
 
 const FILE_SUFFIX = ".json";
 const TURN_PATTERN = /^(0|[1-9][0-9]{0,8})$/;
@@ -67,7 +67,7 @@ export class FileCheckpointStore implements CheckpointStore {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     accessSync(dir, constants.W_OK);
     for (const name of readdirSync(dir)) {
-      if (SESSION_ID_PATTERN.test(name)) removeStrayTemps(join(dir, name));
+      if (SESSION_ID_PATTERN.test(name)) removeStrayTemps(pathInside(dir, name));
     }
   }
 
@@ -76,9 +76,9 @@ export class FileCheckpointStore implements CheckpointStore {
       if (!SESSION_ID_PATTERN.test(checkpoint.session_id) || !TURN_PATTERN.test(String(checkpoint.turn))) {
         throw new Error("FileCheckpointStore: the session id or turn cannot name a file");
       }
-      const sessionDir = join(this.dir, checkpoint.session_id);
+      const sessionDir = pathInside(this.dir, checkpoint.session_id);
       mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
-      writeFileAtomic(join(sessionDir, `${checkpoint.turn}${FILE_SUFFIX}`), JSON.stringify(checkpoint));
+      writeFileAtomic(pathInside(sessionDir, `${checkpoint.turn}${FILE_SUFFIX}`), JSON.stringify(checkpoint));
     });
   }
 
@@ -92,7 +92,7 @@ export class FileCheckpointStore implements CheckpointStore {
 
   delete(session_id: string): Promise<void> {
     return attempt(() => {
-      if (SESSION_ID_PATTERN.test(session_id)) rmSync(join(this.dir, session_id), { recursive: true, force: true });
+      if (SESSION_ID_PATTERN.test(session_id)) rmSync(pathInside(this.dir, session_id), { recursive: true, force: true });
     });
   }
 
@@ -104,8 +104,9 @@ export class FileCheckpointStore implements CheckpointStore {
 
   /** The turns on disk for a session, ascending. Empty for an id outside the pattern. */
   private turns(session_id: string): number[] {
-    const sessionDir = join(this.dir, session_id);
-    if (!SESSION_ID_PATTERN.test(session_id) || !existsSync(sessionDir)) return [];
+    if (!SESSION_ID_PATTERN.test(session_id)) return [];
+    const sessionDir = pathInside(this.dir, session_id);
+    if (!existsSync(sessionDir)) return [];
     return readdirSync(sessionDir)
       .map((name) => (name.endsWith(FILE_SUFFIX) ? name.slice(0, -FILE_SUFFIX.length) : ""))
       .filter((stem) => TURN_PATTERN.test(stem))
@@ -115,7 +116,7 @@ export class FileCheckpointStore implements CheckpointStore {
 
   private read(session_id: string, turn: number): Checkpoint | null {
     try {
-      const raw: unknown = JSON.parse(readFileSync(join(this.dir, session_id, `${turn}${FILE_SUFFIX}`), "utf8"));
+      const raw: unknown = JSON.parse(readFileSync(pathInside(this.dir, join(session_id, `${turn}${FILE_SUFFIX}`)), "utf8"));
       const parsed = StoredCheckpointSchema.safeParse(raw);
       if (parsed.success && parsed.data.session_id === session_id && parsed.data.turn === turn) return revive(parsed.data);
     } catch {

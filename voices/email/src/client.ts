@@ -456,9 +456,12 @@ export function parsedToEmailMessage(
 /** Local parts that only ever send machine-generated mail. */
 const AUTOMATED_SENDERS = /^(mailer-daemon|postmaster)@/i;
 
-/** Pull the bare address out of `Name <a@b>` or `a@b`. */
+/**
+ * Pull the bare address out of `Name <a@b>` or `a@b`. The brackets' content excludes `<` as well
+ * as `>`, so a failed match from one `<` stops at the next and a run of them stays linear.
+ */
 function bareAddress(value: string): string {
-  const match = /<([^>]+)>/.exec(value);
+  const match = /<([^<>]+)>/.exec(value);
   return (match?.[1] ?? value).trim().toLowerCase();
 }
 
