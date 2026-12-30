@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/router",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Smart model router for Tutti — picks the cheapest LLM that can handle each turn",
   "type": "module",
   "exports": {

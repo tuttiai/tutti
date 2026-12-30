@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/filesystem",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Filesystem voice for Tutti — read, write, and search files",
   "type": "module",
   "exports": {
@@ -11,7 +11,11 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -24,9 +28,18 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@tuttiai/types": ">=0.7.0"
+    "@tuttiai/types": ">=0.14.0"
   },
-  "keywords": ["tutti", "ai", "agents", "orchestration", "voice", "filesystem", "files", "io"],
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "orchestration",
+    "voice",
+    "filesystem",
+    "files",
+    "io"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

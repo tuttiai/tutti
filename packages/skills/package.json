@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/skills",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent-callable skills synthesised from observed trajectories — trajectory store, candidate proposals, operator review",
   "type": "module",
   "main": "./dist/index.js",
@@ -22,12 +22,16 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@tuttiai/types": ">=0.12.0"
+    "@tuttiai/types": ">=0.14.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -35,5 +39,12 @@
     "directory": "packages/skills"
   },
   "homepage": "https://tutti-ai.com",
-  "keywords": ["tutti", "ai", "agents", "skills", "trajectories", "self-improvement"]
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "skills",
+    "trajectories",
+    "self-improvement"
+  ]
 }

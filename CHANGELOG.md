@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## v0.27.0 - zod 4, Codex and Gemini CLI providers, six new voices (2026-12-30)
+
+Released as `@tuttiai/cli` 0.24.0, `@tuttiai/core` 0.24.0, `@tuttiai/deploy` 0.3.0, `@tuttiai/discord` 0.2.0, `@tuttiai/email` 0.2.0, `@tuttiai/filesystem` 0.2.0, `@tuttiai/github` 0.3.0, `@tuttiai/inbox` 0.2.0, `@tuttiai/knowledge` 0.2.0, `@tuttiai/linear` 0.2.0, `@tuttiai/mcp` 0.2.0, `@tuttiai/metabase` 0.2.0, `@tuttiai/notion` 0.2.0, `@tuttiai/playwright` 0.2.0, `@tuttiai/postgres` 0.2.0, `@tuttiai/rag` 0.2.0, `@tuttiai/realtime` 0.2.0, `@tuttiai/router` 0.2.0, `@tuttiai/sandbox` 0.2.0, `@tuttiai/sender` 0.2.0, `@tuttiai/sentry` 0.2.0, `@tuttiai/server` 0.6.0, `@tuttiai/skills` 0.2.0, `@tuttiai/slack` 0.2.0, `@tuttiai/stripe` 0.2.0, `@tuttiai/telegram` 0.2.0, `@tuttiai/telemetry` 0.5.0, `@tuttiai/twitter` 0.2.0, `@tuttiai/types` 0.14.0, `@tuttiai/web` 0.2.0, `@tuttiai/whatsapp` 0.2.0, `tutti-ai` 0.27.0. `@tuttiai/knowledge`, `linear`, `metabase`, `notion`, `sender` and `sentry` are published for the first time.
+
 ### Breaking
 
 **Tutti moves to zod 4, which closes GHSA-mrhx-c7xc-m3w5** (`types`, `core`, `cli`, `server`, `realtime`, `router`, `inbox`, `deploy`, `skills`, every voice). Zod 3.25.76 can exhaust memory while validating an oversized constrained collection (high, raised as 30 Dependabot alerts, one per manifest). The fix exists only in zod 4.6.6 and later, so every package now depends on zod 4.6.7, and the lockfile holds one copy of it.
@@ -12,6 +16,7 @@
 - **Writing a schema for zod 4.** `z.record` needs a key schema (`z.record(z.string(), z.unknown())`). A `refine` message built from the value moves to `{ error: (issue) => ... }`. `z.enum` over a string array is a `ZodEnum<Record<string, string>>`. `ZodTypeAny`, `ZodTypeDef` and `ZodEffects` are gone: use `ZodType`. A refined string stays a `ZodString`.
 - **Validation errors use zod 4's issue codes.** The CLI's response errors read `invalid_value` for an enum and `invalid_format` for a string format, where they read `invalid_enum_value` and `invalid_string`. zod 4 no longer reports the type it received, so the CLI now works out that type name from the response body, and never prints the value. `tutti-ai skills` describes a non-object input as `<string>` rather than `<ZodString>`. The server's voice-option errors take paths that may hold a symbol, and the realtime bridge recognises an unknown frame type by zod 4's `invalid_union` on `type`.
 - `toolInputSchema` is now exported from `@tuttiai/core`, so `@tuttiai/realtime` converts tools exactly as the chat providers do.
+- **Every voice and package now asks for `@tuttiai/core` >=0.24.0 and `@tuttiai/types` >=0.14.0 as peers.** The floors were `>=0.11.0` and between `>=0.7.0` and `>=0.12.0`, so npm would install a voice from this release beside core 0.23, which validates with zod 3 and cannot read a zod 4 schema. npm now refuses that pair instead of letting it fail at runtime. Upgrade core, types and every voice together.
 
 ### Added
 
@@ -441,16 +446,6 @@ It now reads five more variables. `TUTTI_VOICES` is a JSON array of `{ voice, op
 
 The four voices are optional peer dependencies of `@tuttiai/server`, loaded with a dynamic `import()`, so a library user installs none of them. `zod` becomes a direct dependency of the server, at the version the rest of the repo pins. The root `Dockerfile` now builds and ships the four. `docker inspect` shows `TUTTI_VOICES` in full, credentials included, which the server README states rather than leaves to be found.
 
-**`create_pull_request` on the GitHub voice.** `@tuttiai/github` shipped ten tools, all of them reads plus `create_issue` and `comment_on_issue`. An agent could describe work it had done but could not submit it, so any workflow that ends in a pull request had to drop out of the voice and shell out to `gh`.
-
-`create_pull_request` opens a PR from an existing branch: `owner`, `repo`, `title`, `head`, `base`, and optional `body`, `draft` and `maintainer_can_modify`. It does not create the branch and does not push commits — `head` must already exist with at least one commit not on `base`, or GitHub answers 422 and the tool returns the message with a fix hint rather than throwing.
-
-Marked `destructive: true`, in line with every other tool in the catalogue that creates outward-facing state (`post_message`, `send_email`, `create_product`), so [ADR-0010](https://github.com/tuttiai/knowledge) gates it behind human approval by default. Operators who want unattended PR creation opt out with `requireApproval: false` on the agent.
-
-**There is no merge tool, and this is deliberate.** Merging is the one step in the review loop that should stay with a person.
-
-The voice now exposes 11 tools. No public-API change: `GitHubVoice` and its options are unchanged, and the new tool factory is internal.
-
 **A config schema on every voice, and a generated manifest describing all fifteen.** Until now no voice declared its configuration at runtime. `GitHubVoiceOptions` was a bare TypeScript interface, so a caller passing `{ tokenn: "..." }` got a voice with no credentials and no error, and anything outside this repo wanting to know what a voice accepts had to read its source.
 
 Each voice now exports a `*VoiceConfigSchema` from its index: `GitHubVoiceConfigSchema`, `RagVoiceConfigSchema`, and so on for all fifteen. Every schema is `.strict()`, so an unknown key is refused rather than ignored, and every field carries `.describe()`.
@@ -547,6 +542,32 @@ Both routes now run the agent inside an `AsyncLocalStorage` scope, and their sub
 
 **`token:stream` carries `session_id`.** It was the only per-run event on the hot path with no session, so any subscriber serving concurrent runs, not only the server, could not attribute tokens. Additive for consumers of the event.
 
+### Changed
+
+**`printEvalTable` writes through `process.stdout.write` instead of `console.log`** (`@tuttiai/core`). The table is now built in one string and written to `process.stdout` in a single call. The output is unchanged byte for byte. Code that captured it by patching `console.log` must capture `process.stdout` instead. `printEvalTable`, `evalToJSON` and `evalToMarkdown` now have TSDoc. No export or signature changes.
+
+## v0.26.3 - clear every high advisory, ship rag and github (2026-09-07)
+
+Released as `@tuttiai/core` 0.23.3, `telemetry` 0.4.2, `discord` 0.1.2, `email` 0.1.1, `rag` 0.1.1 and `github` 0.2.0. This section was added with v0.27.0: the release itself wrote only the package changelogs.
+
+### Security
+
+`npm audit --audit-level=high` exits 0 again, from 58 advisories (22 high, 2 critical). OpenTelemetry moves to 0.222.0 / 0.80.0 in core and telemetry, clearing the propagator-jaeger, grpc-js and protobufjs chain that reached every package peer-depending on core; the exporter configuration is unchanged. Alongside it: discord.js 14.27.0 (undici header injection), nodemailer 10.0.1 (CRLF injection in `List-*` header comments), mailparser 3.9.23 (linkify-it quadratic scan), imapflow 1.7.8, and vitest 3.2.7 for both criticals.
+
+### Added
+
+**`create_pull_request` on the GitHub voice.** `@tuttiai/github` shipped ten tools, all of them reads plus `create_issue` and `comment_on_issue`. An agent could describe work it had done but could not submit it, so any workflow that ends in a pull request had to drop out of the voice and shell out to `gh`.
+
+`create_pull_request` opens a PR from an existing branch: `owner`, `repo`, `title`, `head`, `base`, and optional `body`, `draft` and `maintainer_can_modify`. It does not create the branch and does not push commits: `head` must already exist with at least one commit not on `base`, or GitHub answers 422 and the tool returns the message with a fix hint rather than throwing.
+
+Marked `destructive: true`, in line with every other tool in the catalogue that creates outward-facing state (`post_message`, `send_email`, `create_product`), so [ADR-0010](https://github.com/tuttiai/knowledge) gates it behind human approval by default. Operators who want unattended PR creation opt out with `requireApproval: false` on the agent.
+
+**There is no merge tool, and this is deliberate.** Merging is the one step in the review loop that should stay with a person.
+
+The voice now exposes 11 tools. No public-API change: `GitHubVoice` and its options are unchanged, and the new tool factory is internal.
+
+### Fixed
+
 **`allow_private` is now settable on the local embeddings provider.** `LocalEmbeddingProvider` has always accepted `allow_private` in its constructor, and `voices/rag/README.md` has always documented it, but the flag was not a field on `LocalEmbeddingConfig` and `createEmbeddingProvider` forwards the config as typed. No caller going through `RagConfig` could set it.
 
 Since `assertSafeUrl` refuses `localhost`, `127.0.0.1`, `::1` and every private IPv4 range, that made `provider: "local"` unusable for its only purpose: an Ollama-compatible server on the machine. Documented behaviour that the type system made unreachable.
@@ -556,10 +577,6 @@ Since `assertSafeUrl` refuses `localhost`, `127.0.0.1`, `::1` and every private 
 **The opt-out is also narrower than it was.** Previously setting it skipped `assertSafeUrl` entirely, so a `file:` URL would have been accepted. `assertSafeUrl` now takes `{ allow_private }` and always validates the scheme, relaxing only the loopback / private-range / link-local host checks. The flag now means what its name says. [ADR-0019](https://github.com/tuttiai/knowledge) records why the opt-out relaxes the whole host policy rather than loopback alone.
 
 The default is unchanged and still refuses loopback, proven by tests at both the class and the `createEmbeddingProvider` level.
-
-### Changed
-
-**`printEvalTable` writes through `process.stdout.write` instead of `console.log`** (`@tuttiai/core`). The table is now built in one string and written to `process.stdout` in a single call. The output is unchanged byte for byte. Code that captured it by patching `console.log` must capture `process.stdout` instead. `printEvalTable`, `evalToJSON` and `evalToMarkdown` now have TSDoc. No export or signature changes.
 
 ## v0.26.2 — Fix CI build cycle in scheduled-delivery dispatcher. (2026-05-18)
 

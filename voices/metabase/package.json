@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/metabase",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tutti voice: read a Metabase instance's databases, tables and saved questions, and run read-only SQL, with personal data masked",
   "type": "module",
   "main": "./dist/index.js",
@@ -22,10 +22,14 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@tuttiai/core": ">=0.11.0",
-    "@tuttiai/types": ">=0.9.0"
+    "@tuttiai/core": ">=0.24.0",
+    "@tuttiai/types": ">=0.14.0"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -33,5 +37,14 @@
     "directory": "voices/metabase"
   },
   "homepage": "https://tutti-ai.com",
-  "keywords": ["tutti", "ai", "agents", "metabase", "sql", "analytics", "read-only", "voice"]
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "metabase",
+    "sql",
+    "analytics",
+    "read-only",
+    "voice"
+  ]
 }

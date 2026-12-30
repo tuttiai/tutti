@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/postgres",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Tutti voice — query and inspect a PostgreSQL database from agents (read-only by default)",
   "type": "module",
   "main": "./dist/index.js",
@@ -26,10 +26,14 @@
     "@types/pg": "^8.15.0"
   },
   "peerDependencies": {
-    "@tuttiai/core": ">=0.11.0",
-    "@tuttiai/types": ">=0.9.0"
+    "@tuttiai/core": ">=0.24.0",
+    "@tuttiai/types": ">=0.14.0"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -37,5 +41,14 @@
     "directory": "voices/postgres"
   },
   "homepage": "https://tutti-ai.com",
-  "keywords": ["tutti", "ai", "agents", "postgres", "postgresql", "database", "sql", "voice"]
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "postgres",
+    "postgresql",
+    "database",
+    "sql",
+    "voice"
+  ]
 }

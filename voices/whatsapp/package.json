@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/whatsapp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tutti voice — send and receive WhatsApp messages via Meta's Cloud API; shared webhook server for @tuttiai/inbox",
   "type": "module",
   "main": "./dist/index.js",
@@ -24,10 +24,14 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@tuttiai/core": ">=0.11.0",
-    "@tuttiai/types": ">=0.9.0"
+    "@tuttiai/core": ">=0.24.0",
+    "@tuttiai/types": ">=0.14.0"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -35,5 +39,14 @@
     "directory": "voices/whatsapp"
   },
   "homepage": "https://tutti-ai.com",
-  "keywords": ["tutti", "ai", "agents", "whatsapp", "meta", "cloud-api", "webhook", "voice"]
+  "keywords": [
+    "tutti",
+    "ai",
+    "agents",
+    "whatsapp",
+    "meta",
+    "cloud-api",
+    "webhook",
+    "voice"
+  ]
 }

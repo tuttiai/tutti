@@ -1,5 +1,26 @@
 # @tuttiai/types
 
+## 0.14.0
+
+### Minor Changes
+
+- b0d5da7: A run can be cancelled. `AgentRunOptions.signal` takes an `AbortSignal`, and once it aborts the runner makes no further model call and runs no further tool: it checks before every turn and every tool call, ends a wait for human approval (withdrawing the interrupt as denied, reason `run aborted`), and rejects with the new `RunAbortedError` (`code: "RUN_ABORTED"`). The signal reaches the provider as the new optional `ChatRequest.signal`: `ClaudeCodeProvider` kills its `claude -p` process, and `AnthropicProvider` and `OpenAIProvider` cancel the HTTP request. A cancelled call is never retried.
+- a7cd6e7: A run can name the conversation it belongs to, and the sandbox keeps one directory per conversation instead of one per session.
+
+  `POST /run` and `POST /run/stream` accept an optional `conversation_id` (1 to 128 characters of `A-Z a-z 0-9 _ -`), passed through `AgentRunOptions.conversation_id` to every voice's `setup()` as the new optional `VoiceContext.conversation_id`. The sandbox keys its working directory by it when it is present and by `session_id` when it is not, so a caller that gives each reply a session of its own no longer hands the agent an empty directory on every reply. Requests without the field behave exactly as before.
+
+- a618807: Scope `POST /run/stream` and the `POST /run` timeout reply to the request's own run.
+
+  Both routes subscribed to the runtime's shared event bus without filtering, so two concurrent requests on one server received each other's `content_delta`, `tool_call`, `tool_result`, `turn_start` and `turn_end` frames, and a 504's `partial_output` could carry another request's tokens. Filtering by session was not possible: `token:stream`, `tool:start` and `tool:end` name no session, and a request without a `session_id` does not learn its session until the run ends.
+
+  Each route now runs `runtime.run` inside an `AsyncLocalStorage` scope and its subscriber only accepts events emitted from that scope. The event bus calls handlers synchronously, so the emitting run is always identifiable, including graph runs whose nodes each open their own session. No change to the signature of `runtime.run` or to the SSE frame shapes.
+
+  `token:stream` now carries the run's `session_id`, so other subscribers can tell concurrent runs apart too.
+
+- 7286f64: Fewer tokens per run. `ClaudeCodeProvider` resumes the Claude Code session that holds a conversation and sends only the new messages, so its prompt cache is read instead of rewritten every turn (`reuse_sessions: false` restores the old behaviour). `AnthropicProvider` sets prompt-cache breakpoints. `TokenUsage` gains optional `cache_read_input_tokens` and `cache_creation_input_tokens`, carried through `AgentResult.usage`, telemetry spans and `estimateCost`. New `AgentConfig.context` caps tool results, shortens older ones and summarises long conversations; the server image reads it from `TUTTI_MAX_TOOL_RESULT_CHARS`, `TUTTI_TRIM_AFTER_TOKENS` and `TUTTI_SUMMARISE_AFTER_TOKENS`. Semantic memory is searched once per run rather than every turn.
+- 58dc3f5: `turn:end` events, and the `turn_end` frame on `POST /run/stream`, now carry the run's cumulative token `usage` (`input_tokens`, `output_tokens`, and the cache fields when the provider reports them), the same shape `run_complete` ends with. A consumer whose stream is cut before `run_complete` can now see what the run consumed. The field is optional and nothing else changes.
+- d9b6c92: Breaking: move to zod 4.6.7, which closes GHSA-mrhx-c7xc-m3w5 (high; zod 3 has no fix). Tool parameters and agent output schemas must now be zod 4 schemas, so upgrade voices and core together: core refuses a schema built with zod 3 by name (`SCHEMA_UNSUPPORTED`). `@tuttiai/core` also moves to openai 6.49.0, whose zod peer accepts zod 4; with openai 4 any project installing zod 4 failed with `ERESOLVE`. Tool definitions sent to models are unchanged apart from the details listed in the changelog.
+
 ## 0.13.0
 
 ### Minor Changes
