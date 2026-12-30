@@ -1,0 +1,85 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentConfig, ChatResponse, Message } from "@tuttiai/types";
+
+import { createMockProvider, textResponse } from "../helpers/mock-provider.js";
+import { countEvents, freezeHost } from "./host-pause.js";
+import {
+  bootAgent,
+  countingVoice,
+  memoryStores,
+  toolCalls,
+  workerAgent,
+  type Counts,
+  type Stores,
+} from "./restart-fixture.js";
+
+beforeEach(() => {
+  freezeHost();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+interface FollowUp {
+  /** How many times the run restored a checkpoint. */
+  restored: number;
+  /** The last message of the first request the model was sent, as it was then. */
+  sent: Message | undefined;
+  /** The run's final output. */
+  output: string;
+}
+
+/** One run to make on a session. */
+interface Turn {
+  session_id: string;
+  input: string;
+  /** What the model answers, in order. */
+  responses: ChatResponse[];
+}
+
+/** Run the turn's input on its session in a fresh runtime. */
+async function followUp(stores: Stores, durable: AgentConfig, turn: Turn): Promise<FollowUp> {
+  const provider = createMockProvider(turn.responses);
+  const runtime = bootAgent(stores, provider, durable);
+  const events = countEvents(runtime, ["checkpoint:restored"]);
+  // Copied when the request is sent: the runner goes on appending to the same array.
+  let sent: Message | undefined;
+  runtime.events.on("llm:request", (e) => {
+    sent ??= structuredClone(e.request.messages.at(-1));
+  });
+  const result = await runtime.run("worker", turn.input, turn.session_id);
+  return { restored: events.get("checkpoint:restored") ?? 0, sent, output: result.output };
+}
+
+/** The plain-text user inputs stored on the session, in order. */
+function userInputs(stores: Stores, session_id: string): string[] {
+  const messages = stores.sessions.get(session_id)?.messages ?? [];
+  return messages.flatMap((m) => (m.role === "user" && typeof m.content === "string" ? [m.content] : []));
+}
+
+function setUp(): { stores: Stores; c: Counts; durable: AgentConfig } {
+  const c: Counts = { safe_tool: 0, danger_tool: 0, slow_tool: 0 };
+  return { stores: memoryStores(), c, durable: workerAgent(countingVoice(c), { durable: true }) };
+}
+
+describe("the checkpoints of completed durable runs", () => {
+  it("are cleared after every run, so each follow-up on the session takes its own input", async () => {
+    const { stores, c, durable } = setUp();
+    const first = bootAgent(stores, createMockProvider([toolCalls("safe_tool"), textResponse("one")]), durable);
+    const { session_id } = await first.run("worker", "first");
+
+    const twoTurns = [toolCalls("safe_tool"), textResponse("two")];
+    const second = await followUp(stores, durable, { session_id, input: "second", responses: twoTurns });
+    expect(await stores.checkpoints.loadLatest(session_id)).toBeNull();
+    const third = await followUp(stores, durable, { session_id, input: "third", responses: [textResponse("three")] });
+
+    expect([second.restored, third.restored]).toEqual([0, 0]);
+    expect(second.sent).toEqual({ role: "user", content: "second" });
+    expect(third.sent).toEqual({ role: "user", content: "third" });
+    expect([second.output, third.output]).toEqual(["two", "three"]);
+    expect(userInputs(stores, session_id)).toEqual(["first", "second", "third"]);
+    expect(c.safe_tool).toBe(2);
+    expect(await stores.checkpoints.loadLatest(session_id)).toBeNull();
+  });
+});
