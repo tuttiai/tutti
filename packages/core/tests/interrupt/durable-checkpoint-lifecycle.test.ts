@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentConfig, ChatResponse, Message } from "@tuttiai/types";
+import type { AgentConfig, ChatMessage, ChatResponse } from "@tuttiai/types";
 
 import { createMockProvider, textResponse } from "../helpers/mock-provider.js";
 import { countEvents, freezeHost } from "./host-pause.js";
@@ -27,7 +27,7 @@ interface FollowUp {
   /** How many times the run restored a checkpoint. */
   restored: number;
   /** The last message of the first request the model was sent, as it was then. */
-  sent: Message | undefined;
+  sent: ChatMessage | undefined;
   /** The run's final output. */
   output: string;
 }
@@ -46,7 +46,7 @@ async function followUp(stores: Stores, durable: AgentConfig, turn: Turn): Promi
   const runtime = bootAgent(stores, provider, durable);
   const events = countEvents(runtime, ["checkpoint:restored"]);
   // Copied when the request is sent: the runner goes on appending to the same array.
-  let sent: Message | undefined;
+  let sent: ChatMessage | undefined;
   runtime.events.on("llm:request", (e) => {
     sent ??= structuredClone(e.request.messages.at(-1));
   });
