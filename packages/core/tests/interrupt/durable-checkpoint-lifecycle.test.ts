@@ -7,6 +7,8 @@ import {
   bootAgent,
   countingVoice,
   memoryStores,
+  nextApproval,
+  resumed,
   toolCalls,
   workerAgent,
   type Counts,
@@ -81,5 +83,27 @@ describe("the checkpoints of completed durable runs", () => {
     expect(userInputs(stores, session_id)).toEqual(["first", "second", "third"]);
     expect(c.safe_tool).toBe(2);
     expect(await stores.checkpoints.loadLatest(session_id)).toBeNull();
+  });
+
+  it("are cleared only for their own session, so a paused session can still resume", async () => {
+    const { stores, c, durable } = setUp();
+    const host = bootAgent(stores, createMockProvider([toolCalls("safe_tool"), toolCalls("danger_tool")]), durable);
+    const paused = nextApproval(host);
+    void host.run("worker", "clean up").catch(() => undefined);
+    const approval = await paused;
+    const pausedCheckpoint = await stores.checkpoints.loadLatest(approval.session_id);
+    expect(pausedCheckpoint).not.toBeNull();
+
+    const other = bootAgent(stores, createMockProvider([toolCalls("safe_tool"), textResponse("done")]), durable);
+    const { session_id } = await other.run("worker", "other session");
+    expect(await stores.checkpoints.loadLatest(session_id)).toBeNull();
+    expect(await stores.checkpoints.loadLatest(approval.session_id)).toEqual(pausedCheckpoint);
+
+    const after = bootAgent(stores, createMockProvider([textResponse("cleaned")]), durable);
+    await after.resolveInterrupt(approval.interrupt_id, "approved");
+    await resumed(after, approval.session_id);
+    expect(c).toEqual({ safe_tool: 2, danger_tool: 1, slow_tool: 0 });
+    const last = stores.sessions.get(approval.session_id)?.messages.at(-1);
+    expect(last?.content).toEqual([{ type: "text", text: "cleaned" }]);
   });
 });
