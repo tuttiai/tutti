@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/realtime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Realtime API client for Tutti — thin WebSocket wrapper over the OpenAI Realtime protocol",
   "type": "module",
   "exports": {

@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/web",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Web voice for Tutti — search, fetch pages, and read sitemaps with Brave, Serper, or DuckDuckGo",
   "type": "module",
   "exports": {
@@ -30,8 +30,8 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@tuttiai/core": ">=0.11.0",
-    "@tuttiai/types": ">=0.7.0"
+    "@tuttiai/core": ">=0.24.0",
+    "@tuttiai/types": ">=0.14.0"
   },
   "keywords": [
     "tutti",

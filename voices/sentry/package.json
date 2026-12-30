@@ -1,6 +1,6 @@
 {
   "name": "@tuttiai/sentry",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tutti voice: investigate Sentry issues read-only, with compact, capped summaries that spend few tokens",
   "type": "module",
   "main": "./dist/index.js",
@@ -22,8 +22,8 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@tuttiai/core": ">=0.11.0",
-    "@tuttiai/types": ">=0.9.0"
+    "@tuttiai/core": ">=0.24.0",
+    "@tuttiai/types": ">=0.14.0"
   },
   "files": [
     "dist",
