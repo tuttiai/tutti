@@ -30,7 +30,7 @@ export interface NotionRequest {
 
 /** The one method every tool calls through. */
 export interface NotionClient {
-  request<T>(call: NotionRequest, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<NotionResult<T>>;
+  request<T>(call: NotionRequest, schema: z.ZodType<T, unknown>): Promise<NotionResult<T>>;
 }
 
 /** Options for {@link createNotionClient}. */
@@ -56,7 +56,7 @@ async function refusalOf(response: Response): Promise<NotionRefusal> {
 }
 
 /** Parse a 2xx body against the tool's schema. */
-async function parsed<T>(response: Response, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<NotionResult<T>> {
+async function parsed<T>(response: Response, schema: z.ZodType<T, unknown>): Promise<NotionResult<T>> {
   try {
     const body: unknown = await response.json();
     const result = schema.safeParse(body);
@@ -102,7 +102,7 @@ export function createNotionClient(options: NotionClientOptions = {}): NotionCli
   const fetchImpl = options.fetch ?? fetch;
 
   return {
-    async request<T>(call: NotionRequest, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<NotionResult<T>> {
+    async request<T>(call: NotionRequest, schema: z.ZodType<T, unknown>): Promise<NotionResult<T>> {
       if (token === undefined || token.length === 0) return { ok: false, message: MISSING_TOKEN_MESSAGE };
       let response: Response;
       try {

@@ -27,15 +27,15 @@ function isPlainObject(value: unknown): boolean {
  * The plain-object check runs on the input, before `z.record` copies it:
  * a refine after the record would only ever see the copy.
  */
-const JsonObjectSchema: z.ZodType<{ [key: string]: JsonValue }, z.ZodTypeDef, unknown> =
+const JsonObjectSchema: z.ZodType<{ [key: string]: JsonValue }, unknown> =
   z.lazy(() =>
     z
       .unknown()
       .refine(isPlainObject, { message: "Expected a plain object" })
-      .pipe(z.record(JsonValueSchema)),
+      .pipe(z.record(z.string(), JsonValueSchema)),
   );
 
-const JsonValueSchema: z.ZodType<JsonValue, z.ZodTypeDef, unknown> = z.lazy(() =>
+const JsonValueSchema: z.ZodType<JsonValue, unknown> = z.lazy(() =>
   z.union([
     z.string(),
     z.number().finite(),

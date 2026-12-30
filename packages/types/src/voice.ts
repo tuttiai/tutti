@@ -133,8 +133,7 @@ export interface ToolContext {
 export interface Tool<T = unknown> {
   name: string;
   description: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  parameters: ZodType<T, any, any>;
+  parameters: ZodType<T, unknown>;
   execute(input: T, context: ToolContext): Promise<ToolResult>;
   /**
    * Marks the tool as having real-world side effects that are hard to

@@ -44,18 +44,17 @@ function formatIsoShort(d: Date): string {
  * Operators care about which fields the skill takes, not their exact
  * types — those live in the description.
  */
-export function summariseInputSchema(schema: z.ZodTypeAny): string {
-  // Duck-type rather than instanceof — the Zod version the runtime
-  // uses may differ from the CLI's, so `instanceof z.ZodObject` is
-  // unreliable across realms.
-  const def = (schema as { _def?: { typeName?: string } })._def;
-  if (def?.typeName === "ZodObject") {
-    const shape = (schema as unknown as { shape: Record<string, unknown> }).shape;
+export function summariseInputSchema(schema: z.ZodType): string {
+  // Read the definition's tag rather than test instanceof: the Zod copy the
+  // runtime uses may differ from the CLI's, and instanceof fails across copies.
+  const { def } = schema._zod;
+  const shape: unknown = "shape" in def ? def.shape : undefined;
+  if (def.type === "object" && typeof shape === "object" && shape !== null) {
     const keys = Object.keys(shape);
     if (keys.length === 0) return "{} (no fields)";
     return "{ " + keys.join(", ") + " }";
   }
-  return "<" + (def?.typeName ?? "schema") + ">";
+  return "<" + def.type + ">";
 }
 
 /* ------------------------------------------------------------------ */

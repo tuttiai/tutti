@@ -99,6 +99,28 @@ describe("OpenAIProvider", () => {
     });
   });
 
+  it("drops a custom-tool call, which no tool declared, and keeps the function calls beside it", async () => {
+    createSpy.mockResolvedValue({
+      id: "r",
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [
+              { id: "call_custom", type: "custom", custom: { name: "grammar", input: "anything" } },
+              { id: "call_fn", type: "function", function: { name: "ping", arguments: '{"x":2}' } },
+            ],
+          },
+          finish_reason: "tool_calls",
+        },
+      ],
+      usage: baseUsage,
+    });
+    const provider = new OpenAIProvider({ api_key: "k" });
+    const result = await provider.chat(baseRequest);
+    expect(result.content).toEqual([{ type: "tool_use", id: "call_fn", name: "ping", input: { x: 2 } }]);
+  });
+
   it("maps an Incorrect-API-key SDK error to AuthenticationError", async () => {
     createSpy.mockRejectedValue(new Error("Incorrect API key provided: ..."));
     const provider = new OpenAIProvider({ api_key: "k" });

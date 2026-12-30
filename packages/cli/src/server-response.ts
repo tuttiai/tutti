@@ -25,7 +25,7 @@ const HINT =
 
 /** One validation issue, reduced to the fields that are safe to print. */
 export interface ResponseIssue {
-  readonly path: ReadonlyArray<string | number>;
+  readonly path: ReadonlyArray<PropertyKey>;
   readonly code: string;
   readonly expected?: unknown;
   readonly received?: unknown;
@@ -56,7 +56,7 @@ function isPrintable(ch: string): boolean {
  * (including the ESC that starts an ANSI sequence) removed, cut to 200
  * characters, and `(root)` when empty.
  */
-export function formatIssuePath(path: ReadonlyArray<string | number>): string {
+export function formatIssuePath(path: ReadonlyArray<PropertyKey>): string {
   const clean = Array.from(path.map(String).join(".")).filter(isPrintable);
   const cut = clean.slice(0, MAX_PATH_CHARS).join("");
   return cut === "" ? "(root)" : cut;
@@ -69,11 +69,14 @@ function isTypeName(value: unknown): value is string {
 /**
  * One issue as `<path>: expected <type>, received <type>` for a type
  * error, or `<path>: <code>` for anything else. Never includes a value.
+ * An issue without a received type, which zod 4 no longer reports, reads
+ * `<path>: expected <type>`; {@link expectShape} fills it in first.
  */
 export function formatIssue(issue: ResponseIssue): string {
   const path = formatIssuePath(issue.path);
-  if (issue.code === "invalid_type" && isTypeName(issue.expected) && isTypeName(issue.received)) {
-    return path + ": expected " + issue.expected + ", received " + issue.received;
+  if (issue.code === "invalid_type" && isTypeName(issue.expected)) {
+    const received = isTypeName(issue.received) ? ", received " + issue.received : "";
+    return path + ": expected " + issue.expected + received;
   }
   return path + ": " + (ISSUE_CODE.test(issue.code) ? issue.code : "invalid");
 }
@@ -114,11 +117,29 @@ export async function readServerJson(res: Response, endpoint: string): Promise<u
   }
 }
 
+/**
+ * The JSON type of the value at `path`, in the words zod 3 used for
+ * `received`. Only the name leaves this function, never the value.
+ */
+function typeAt(data: unknown, path: ReadonlyArray<PropertyKey>): string {
+  let node = data;
+  for (const key of path) {
+    if (node === null || typeof node !== "object" || !Object.hasOwn(node, key)) return "undefined";
+    const next: unknown = Reflect.get(node, key);
+    node = next;
+  }
+  if (node === null) return "null";
+  return Array.isArray(node) ? "array" : typeof node;
+}
+
 /** Validate parsed data against a schema, or fail the command naming the endpoint. */
 export function expectShape<T>(data: unknown, schema: ResponseSchema<T>, source: ResponseSource): T {
   const result = schema.safeParse(data);
   if (result.success) return result.data;
-  return failResponse(source, formatIssues(result.error.issues));
+  const issues = result.error.issues.map((issue) =>
+    issue.code === "invalid_type" && issue.received === undefined ? { ...issue, received: typeAt(data, issue.path) } : issue,
+  );
+  return failResponse(source, formatIssues(issues));
 }
 
 /** Read, parse and validate a 2xx response in one step. */

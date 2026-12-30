@@ -109,6 +109,28 @@ describe("expectShape", () => {
     expect(printed()).toContain("  - runs: expected array, received undefined");
     expect(printed()).not.toMatch(/\n\s+at /);
   });
+
+  it("names the received type from the body when the issue does not carry one", () => {
+    const body = { runs: [{ cost_usd: "sk-live-PLANTED" }, { cost_usd: null }] };
+    const issues = [
+      { path: ["runs", 0, "cost_usd"], code: "invalid_type", expected: "number" },
+      { path: ["runs", 1, "cost_usd"], code: "invalid_type", expected: "number" },
+      { path: ["runs", 2, "cost_usd"], code: "invalid_type", expected: "number" },
+      { path: [], code: "invalid_type", expected: "object" },
+    ];
+    expect(() => expectShape(body, schemaOf(issues), SOURCE)).toThrow("process.exit(1)");
+    expect(printed()).toContain("  - runs.0.cost_usd: expected number, received string");
+    expect(printed()).toContain("  - runs.1.cost_usd: expected number, received null");
+    expect(printed()).toContain("  - runs.2.cost_usd: expected number, received undefined");
+    expect(printed()).toContain("  - (root): expected object, received object");
+    expect(printed()).not.toContain("PLANTED");
+  });
+
+  it("does not read a received type through an inherited property", () => {
+    const issues = [{ path: ["constructor"], code: "invalid_type", expected: "string" }];
+    expect(() => expectShape({}, schemaOf(issues), SOURCE)).toThrow("process.exit(1)");
+    expect(printed()).toContain("  - constructor: expected string, received undefined");
+  });
 });
 
 describe("readServerJson", () => {

@@ -28,13 +28,10 @@ const RUN_ERROR_HINT =
  */
 function buildParameters(allowed: Language[] | undefined): z.ZodObject<{
   code: z.ZodString;
-  language: z.ZodEnum<[string, ...string[]]>;
+  language: z.ZodEnum<Record<string, string>>;
   timeout_ms: z.ZodOptional<z.ZodNumber>;
 }> {
-  const langs: [string, ...string[]] =
-    allowed && allowed.length > 0
-      ? (allowed as [string, ...string[]])
-      : ALL_LANGUAGES;
+  const langs: readonly string[] = allowed && allowed.length > 0 ? allowed : ALL_LANGUAGES;
 
   return z.object({
     code: z.string().min(1).describe("Source code to execute"),

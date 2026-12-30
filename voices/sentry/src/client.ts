@@ -17,7 +17,7 @@ export interface SentryRequest {
 
 /** The one method every tool calls through. The voice only reads, so there is only GET. */
 export interface SentryClient {
-  get<T>(request: SentryRequest, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<SentryResult<T>>;
+  get<T>(request: SentryRequest, schema: z.ZodType<T, unknown>): Promise<SentryResult<T>>;
 }
 
 /** Options for {@link createSentryClient}. */
@@ -112,7 +112,7 @@ export function createSentryClient(options: SentryClientOptions): SentryClient {
   const fetchImpl = options.fetch ?? fetch;
 
   return {
-    async get<T>(request: SentryRequest, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<SentryResult<T>> {
+    async get<T>(request: SentryRequest, schema: z.ZodType<T, unknown>): Promise<SentryResult<T>> {
       if (token === undefined || token.length === 0) return { ok: false, message: MISSING_TOKEN_MESSAGE };
       const url = urlFor(origin, request);
       if (url === undefined) return { ok: false, message: `Refused ${request.what}: the request would leave ${origin.origin}, the only address this voice calls.` };

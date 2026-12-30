@@ -42,7 +42,7 @@ const parameters = z.object({
     .optional()
     .describe("Overlap fraction between windows for the fixed strategy"),
   metadata: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .optional()
     .describe("Free-form metadata propagated to every chunk"),
 });

@@ -10,13 +10,13 @@ const parameters = z
   .object({
     database_id: notionIdSchema("database"),
     filter: z
-      .record(z.unknown())
+      .record(z.string(), z.unknown())
       .optional()
       .describe(
         'A Notion filter object, e.g. { "property": "Status", "status": { "equals": "Done" } }, or { "and": [ ... ] }.',
       ),
     sorts: z
-      .array(z.record(z.unknown()))
+      .array(z.record(z.string(), z.unknown()))
       .max(10)
       .optional()
       .describe('Notion sort objects, e.g. [{ "property": "Due", "direction": "ascending" }].'),

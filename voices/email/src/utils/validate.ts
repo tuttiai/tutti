@@ -31,7 +31,7 @@ export const mailboxSchema = z
   .refine(isSingleMailbox, "Each recipient must be exactly one address: 'addr@host' or 'Name <addr@host>', with no commas, semicolons or line breaks.");
 
 /** A header value that must stay on one line (subject, message ids). */
-export function singleLine(schema: z.ZodString): z.ZodEffects<z.ZodString> {
+export function singleLine(schema: z.ZodString): z.ZodString {
   return schema.refine((v) => !hasHeaderBreak(v), "Must not contain line breaks or NUL characters.");
 }
 

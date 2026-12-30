@@ -165,7 +165,7 @@ export type ClaudeCodeResult = z.infer<typeof ClaudeCodeResultSchema>;
 const ReplySchema = z.object({
   text: z.string().default(""),
   tool_calls: z
-    .array(z.object({ name: z.string(), input: z.record(z.unknown()).default({}) }))
+    .array(z.object({ name: z.string(), input: z.record(z.string(), z.unknown()).default({}) }))
     .default([]),
 });
 

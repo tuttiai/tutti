@@ -118,7 +118,7 @@ function readRequireApproval(raw: string | undefined): AgentConfig["requireAppro
 }
 
 /** Parse one optional numeric variable. */
-function readNumber(read: ReadVariable, key: string, schema: z.ZodNumber): number | undefined {
+function readNumber(read: ReadVariable, key: string, schema: z.ZodType<number>): number | undefined {
   const raw = read(key);
   if (raw === undefined || raw.trim() === "") return undefined;
   const parsed = schema.safeParse(raw);

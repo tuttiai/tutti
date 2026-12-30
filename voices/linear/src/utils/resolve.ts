@@ -80,7 +80,7 @@ export async function resolveStateId(client: LinearClient, teamKey: string, name
 async function resolveOne<T>(
   client: LinearClient,
   lookup: { document: string; variables: Record<string, unknown>; what: string },
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T, unknown>,
   rows: (data: T) => { id: string }[],
 ): Promise<Resolved<string>> {
   const answer = await client.graphql(lookup, schema);

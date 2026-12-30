@@ -13,8 +13,7 @@
  * `*.done` event into a {@link RealtimeFunctionCall}.
  */
 
-import { zodToJsonSchema } from "zod-to-json-schema";
-
+import { toolInputSchema } from "@tuttiai/core";
 import type { Tool } from "@tuttiai/types";
 
 import type { RealtimeEvent } from "./types.js";
@@ -34,13 +33,11 @@ export interface RealtimeFunctionCall {
 
 /**
  * Convert a Tutti {@link Tool} to the Realtime API's function-definition
- * shape. The Zod parameters schema is rendered as OpenAPI-3 JSON Schema
- * — matching the Anthropic / OpenAI tool-definition pipeline already in
- * `@tuttiai/core`.
+ * shape. The Zod parameters schema is rendered by core's own converter,
+ * so the Realtime API sees the same definition as every chat provider.
  */
 export function toolToFunctionDefinition(tool: Tool): RealtimeEvent {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Zod generic variance, mirrors agent-runner.ts.
-  const parameters = zodToJsonSchema(tool.parameters, { target: "openApi3" });
+  const parameters = toolInputSchema(tool.parameters, tool.name);
   return {
     type: "function",
     name: tool.name,
