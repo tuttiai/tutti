@@ -85,6 +85,7 @@ export default defineConfig({
             { label: "Linear", slug: "voices/linear" },
             { label: "Metabase", slug: "voices/metabase" },
             { label: "Sentry", slug: "voices/sentry" },
+            { label: "Google Cloud logs", slug: "voices/gcloud" },
             { label: "Realtime", slug: "voices/realtime" },
             { label: "MCP bridge", slug: "voices/mcp" },
           ],
