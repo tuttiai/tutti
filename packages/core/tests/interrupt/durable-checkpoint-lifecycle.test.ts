@@ -106,4 +106,24 @@ describe("the checkpoints of completed durable runs", () => {
     const last = stores.sessions.get(approval.session_id)?.messages.at(-1);
     expect(last?.content).toEqual([{ type: "text", text: "cleaned" }]);
   });
+
+  it("are cleared once a paused run resumes and completes, so a follow-up takes its input", async () => {
+    const { stores, c, durable } = setUp();
+    const host = bootAgent(stores, createMockProvider([toolCalls("danger_tool")]), durable);
+    const paused = nextApproval(host);
+    void host.run("worker", "clean up").catch(() => undefined);
+    const approval = await paused;
+    const after = bootAgent(stores, createMockProvider([textResponse("cleaned")]), durable);
+    await after.resolveInterrupt(approval.interrupt_id, "approved");
+    await resumed(after, approval.session_id);
+    expect(await stores.checkpoints.loadLatest(approval.session_id)).toBeNull();
+
+    const turn = { session_id: approval.session_id, input: "and now?", responses: [textResponse("all clean")] };
+    const next = await followUp(stores, durable, turn);
+
+    expect(next.restored).toBe(0);
+    expect(next.sent).toEqual({ role: "user", content: "and now?" });
+    expect(next.output).toBe("all clean");
+    expect(c.danger_tool).toBe(1);
+  });
 });
