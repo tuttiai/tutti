@@ -792,11 +792,11 @@ tutti-ai traces tail                   # live-tail spans (Ctrl+C to exit)
 The `analyze`, `report`, and `budgets` commands all talk to a running `tutti-ai serve` process and read from the runtime's `RunCostStore`. Configure one when constructing the runtime:
 
 ```ts
-import { TuttiRuntime, PostgresRunCostStore } from "@tuttiai/core";
+import { TuttiRuntime, PostgresRunCostStore, SecretsManager } from "@tuttiai/core";
 
 const runtime = new TuttiRuntime(score, {
   runCostStore: new PostgresRunCostStore({
-    connection_string: process.env.DATABASE_URL!,
+    connection_string: SecretsManager.require("DATABASE_URL"),
   }),
 });
 ```
