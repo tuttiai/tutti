@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "twitter-api-v2": "1.29.0",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "peerDependencies": {
     "@tuttiai/core": ">=0.11.0",

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { ChatMessage, Session, SessionStore } from "@tuttiai/types";
 
-import { TEMP_SUFFIX, writeFileAtomic } from "./atomic-file.js";
+import { TEMP_SUFFIX, pathInside, writeFileAtomic } from "./atomic-file.js";
 import { logger } from "./logger.js";
 import { SecretsManager } from "./secrets.js";
 import { SessionLru, type SessionStoreBounds } from "./session-lru.js";
@@ -121,7 +121,7 @@ export class FileSessionStore implements SessionStore {
   }
 
   private path(id: string): string {
-    return join(this.dir, `${id}${FILE_SUFFIX}`);
+    return pathInside(this.dir, `${id}${FILE_SUFFIX}`);
   }
 
   /** Register the sessions already on disk, oldest write first, and clear abandoned temporary files. */

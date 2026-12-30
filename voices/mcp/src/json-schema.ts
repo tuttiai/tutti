@@ -8,7 +8,7 @@ import { z } from "zod";
  * @param schema - The tool's `inputSchema`.
  * @returns A Zod schema that keeps unknown keys.
  */
-export function jsonSchemaToZod(schema: Record<string, unknown>): z.ZodTypeAny {
+export function jsonSchemaToZod(schema: Record<string, unknown>): z.ZodType {
   // Safe: each property schema is only read through typeof-checked fields below.
   const properties = schema.properties as
     | Record<string, Record<string, unknown>>
@@ -18,12 +18,12 @@ export function jsonSchemaToZod(schema: Record<string, unknown>): z.ZodTypeAny {
     : [];
 
   if (!properties) {
-    return z.record(z.unknown());
+    return z.record(z.string(), z.unknown());
   }
 
-  const shapeMap = new Map<string, z.ZodTypeAny>();
+  const shapeMap = new Map<string, z.ZodType>();
   for (const [key, prop] of Object.entries(properties)) {
-    let field: z.ZodTypeAny = convertType(prop);
+    let field: z.ZodType = convertType(prop);
     if (typeof prop.description === "string") {
       field = field.describe(prop.description);
     }
@@ -36,7 +36,7 @@ export function jsonSchemaToZod(schema: Record<string, unknown>): z.ZodTypeAny {
   return z.object(Object.fromEntries(shapeMap)).passthrough();
 }
 
-function convertType(prop: Record<string, unknown>): z.ZodTypeAny {
+function convertType(prop: Record<string, unknown>): z.ZodType {
   if (Array.isArray(prop.enum)) {
     const strings = prop.enum.filter((v): v is string => typeof v === "string");
     if (strings.length > 0) {
@@ -57,7 +57,7 @@ function convertType(prop: Record<string, unknown>): z.ZodTypeAny {
     case "array":
       return z.array(z.unknown());
     case "object":
-      return z.record(z.unknown());
+      return z.record(z.string(), z.unknown());
     default:
       return z.unknown();
   }

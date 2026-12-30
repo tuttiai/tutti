@@ -8,13 +8,12 @@
 
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { z } from "zod";
 import { TuttiError, createLogger } from "@tuttiai/core";
 import type { InterruptCreateInput, InterruptRequest, InterruptStore, ResolveOptions } from "@tuttiai/core";
 
-import { attempt, removeStrayTemps, writeFileAtomic } from "./atomic-write.js";
+import { attempt, pathInside, removeStrayTemps, writeFileAtomic } from "./atomic-write.js";
 
 /** The interrupt ids this store accepts: the UUIDs it generates. Anything else never reaches the filesystem. */
 export const INTERRUPT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -132,7 +131,7 @@ export class FileInterruptStore implements InterruptStore {
     if (!INTERRUPT_ID_PATTERN.test(interrupt_id)) {
       throw new Error("FileInterruptStore: refusing an interrupt id outside the store's pattern");
     }
-    return join(this.dir, `${interrupt_id}${FILE_SUFFIX}`);
+    return pathInside(this.dir, `${interrupt_id}${FILE_SUFFIX}`);
   }
 
   private write(request: InterruptRequest): void {

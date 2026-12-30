@@ -19,7 +19,7 @@ export interface MetabaseRequest {
 
 /** The one method every tool calls through. */
 export interface MetabaseClient {
-  call<T>(request: MetabaseRequest, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<MetabaseResult<T>>;
+  call<T>(request: MetabaseRequest, schema: z.ZodType<T, unknown>): Promise<MetabaseResult<T>>;
 }
 
 /** Options for {@link createMetabaseClient}. */
@@ -105,7 +105,7 @@ export function createMetabaseClient(options: MetabaseClientOptions): MetabaseCl
   const fetchImpl = options.fetch ?? fetch;
 
   return {
-    async call<T>(request: MetabaseRequest, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<MetabaseResult<T>> {
+    async call<T>(request: MetabaseRequest, schema: z.ZodType<T, unknown>): Promise<MetabaseResult<T>> {
       if (key === undefined || key.length === 0) return { ok: false, message: MISSING_KEY_MESSAGE };
       const search = request.query?.toString() ?? "";
       let response: Response;

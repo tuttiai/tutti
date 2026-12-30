@@ -47,9 +47,9 @@ The runtime logs a warning for agents with `filesystem` or `shell` permissions, 
 The `SecretsManager` automatically redacts known API key patterns from:
 
 - Event bus payloads (so logging doesn't leak keys)
-- Tool error messages (so the LLM doesn't see raw keys)
+- Tool error messages, whether the tool throws or returns `is_error: true` (so the LLM doesn't see raw keys)
 
-Detected patterns: Anthropic keys (`sk-ant-*`), OpenAI keys (`sk-*`), GitHub tokens (`ghp_*`), Google API keys (`AIza*`), Bearer tokens.
+`SecretsManager` matches 22 patterns, among them Anthropic keys (`sk-ant-*`), OpenAI keys (`sk-*`, `sk-proj-*`), GitHub tokens (`ghp_*`, `github_pat_*`), Google API keys (`AIza*`), Stripe, Slack, Telegram, AWS, JSON Web Tokens, PEM private keys, passwords in URLs and Bearer tokens.
 
 ```ts
 SecretsManager.redact("Key is sk-ant-api03-abcdef...")

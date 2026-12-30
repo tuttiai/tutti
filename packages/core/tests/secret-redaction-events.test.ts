@@ -11,7 +11,7 @@ import { AgentRunner } from "../src/agent-runner.js";
 import { EventBus } from "../src/event-bus.js";
 import { InMemorySessionStore } from "../src/session-store.js";
 import { createMockProvider, simpleAgent, textResponse, toolUseResponse } from "./helpers/mock-provider.js";
-import { PLAIN_WORDS, REDACTED, SECRET_FORMATS } from "./helpers/secret-fixtures.js";
+import { PLAIN_WORDS, REDACTED, SECRET_FORMATS, keyBody } from "./helpers/secret-fixtures.js";
 
 function emitAndCollect(event: TuttiEvent): TuttiEvent[] {
   const bus = new EventBus();
@@ -159,11 +159,29 @@ describe("event payloads from a real run", () => {
   });
 });
 
-// Gaps on main, recorded and not fixed (the fix is security code, so it is
-// the owner's call). Each is a todo so no test asserts that a key gets through.
+// The Bearer case and sk-proj gaps were fixed in `SecretsManager`; each is now a real test. Only the
+// split-chunk gap is still open.
+describe("event payloads: formerly known gaps", () => {
+  it.each(["bearer", "BEARER", "Bearer"])("strips a Bearer token written as %s", (word) => {
+    const token = keyBody(24);
+    const [event] = emitAndCollect(toolEnd(`header ${word} ${token} sent`));
+    expect(JSON.stringify(event)).not.toContain(token);
+  });
+
+  it("strips a Bearer token containing +, / or =", () => {
+    const token = keyBody(12) + "+" + keyBody(8) + "/" + keyBody(8) + "==";
+    const [event] = emitAndCollect(toolEnd("Bearer " + token));
+    expect(event).toEqual(toolEnd(REDACTED));
+  });
+
+  it.each(["proj", "svcacct", "admin"])("strips an sk-%s- key", (kind) => {
+    const key = "sk" + "-" + kind + "-" + keyBody(24);
+    const [event] = emitAndCollect(toolEnd(`key ${key} set`));
+    expect(event).toEqual(toolEnd(`key ${REDACTED} set`));
+  });
+});
+
+// Still a gap on main, recorded and not fixed. A todo so no test asserts that a key gets through.
 describe("event payloads: known gaps on main", () => {
-  it.todo("strips a Bearer token written as bearer or BEARER (the pattern is case-sensitive)");
-  it.todo("strips a Bearer token containing +, / or = (base64 tokens survive whole or in part)");
-  it.todo("strips sk-proj-, sk-svcacct- and sk-admin- keys (the hyphen after the prefix stops the sk- pattern)");
   it.todo("strips a key split across two token:stream chunks (each chunk is redacted alone)");
 });

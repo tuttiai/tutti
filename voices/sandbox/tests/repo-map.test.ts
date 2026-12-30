@@ -59,6 +59,17 @@ describe("buildRepoMap", () => {
       ]);
     });
 
+    it("reads a focus entry written with trailing slashes", async () => {
+      const { repo, root } = await fixture("focus");
+      // A long run of slashes made `/\/+$/` quadratic; it is an identifier that matches nothing.
+      const focus = ["./billing/billing_report.py//", `${"/".repeat(50_000)}x`];
+      const result = await buildRepoMap({ dir: repo, ceiling: root, focus });
+      expect(filesIn(result.text).slice(0, 2).sort()).toEqual([
+        "billing/billing_report.py",
+        "billing/invoice_ledger.py",
+      ]);
+    });
+
     it("moves the file defining a focused identifier to the top", async () => {
       const { repo, root } = await fixture("focus");
       const result = await buildRepoMap({ dir: repo, ceiling: root, focus: ["InvoiceLedger"] });

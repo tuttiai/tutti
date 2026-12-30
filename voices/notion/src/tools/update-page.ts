@@ -10,7 +10,7 @@ const parameters = z
   .object({
     page_id: notionIdSchema("page"),
     properties: z
-      .record(z.record(z.unknown()))
+      .record(z.string(), z.record(z.string(), z.unknown()))
       .refine((value) => Object.keys(value).length > 0, "Pass at least one property to change.")
       .describe(
         'Property values to set, keyed by property name, in Notion\'s shape, e.g. { "Status": { "status": { "name": "Done" } } } or { "title": { "title": [{ "text": { "content": "New name" } }] } }. Properties not named are left as they are.',

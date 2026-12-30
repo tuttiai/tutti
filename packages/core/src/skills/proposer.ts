@@ -54,8 +54,8 @@ export const SkillCandidateProposalSchema = z.object({
     .regex(/^[a-z][a-z0-9_]*$/, "must be snake_case starting with a letter"),
   description: z.string().min(1),
   signature: z.object({
-    input_schema: z.record(z.unknown()),
-    output_schema: z.record(z.unknown()),
+    input_schema: z.record(z.string(), z.unknown()),
+    output_schema: z.record(z.string(), z.unknown()),
   }),
 });
 

@@ -114,7 +114,7 @@ export function createKnowledgeClient(config: KnowledgeVoiceConfig, fetchImpl: K
   const base = baseOf(config.url);
   const timeout = config.timeout_ms ?? DEFAULT_TIMEOUT_MS;
 
-  async function call<T>(path: string, init: RequestInit, schema: z.ZodType<T, z.ZodTypeDef, unknown>): Promise<KnowledgeResult<T>> {
+  async function call<T>(path: string, init: RequestInit, schema: z.ZodType<T, unknown>): Promise<KnowledgeResult<T>> {
     let response: Response;
     try {
       response = await fetchImpl(`${base}${path}`, {

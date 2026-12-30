@@ -176,6 +176,9 @@ export class OpenRouterProvider implements LLMProvider {
 
     if (choice.message.tool_calls) {
       for (const toolCall of choice.message.tool_calls) {
+        // Only function tools are ever declared, so a custom-tool call has nothing to run.
+        // Checked as "custom" rather than "function": a compatible server may omit the type.
+        if (toolCall.type === "custom") continue;
         content.push({
           type: "tool_use",
           id: toolCall.id,

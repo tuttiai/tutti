@@ -1,10 +1,10 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { attempt, describeError, writeFileAtomic } from "../../src/state/atomic-write.js";
+import { attempt, describeError, pathInside, writeFileAtomic } from "../../src/state/atomic-write.js";
 
 let dir: string;
 
@@ -38,5 +38,27 @@ describe("attempt", () => {
   it("rejects with an Error whatever was thrown", async () => {
     await expect(attempt(() => { throw "plain"; })).rejects.toThrow("plain");
     expect(describeError(new Error("m"))).toBe("m");
+  });
+});
+
+describe("pathInside", () => {
+  it("names a file, or a nested one, inside the directory", () => {
+    expect(pathInside(dir, "a.json")).toBe(join(dir, "a.json"));
+    expect(pathInside(dir, join("session", "3.json"))).toBe(join(dir, "session", "3.json"));
+  });
+
+  it.each([
+    ["a parent reference", ".."],
+    ["a climb into a sibling", join("..", "other", "a.json")],
+    ["a climb out of a nested name", join("session", "..", "..", "a.json")],
+    ["an absolute path", "/etc/passwd"],
+    ["an empty name", ""],
+    ["the directory itself", "."],
+  ])("refuses %s", (_label, name) => {
+    expect(() => pathInside(dir, name)).toThrow("outside its store's directory");
+  });
+
+  it("refuses a sibling whose name only starts with the directory's", () => {
+    expect(() => pathInside(dir, join("..", `${basename(dir)}-evil`, "a.json"))).toThrow("outside its store's directory");
   });
 });

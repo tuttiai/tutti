@@ -94,9 +94,10 @@ const AgentScheduleSchema = z
     max_runs: z.number().int().positive("schedule.max_runs must be a positive integer").optional(),
     end_at: z
       .string()
-      .refine(isIsoDateTime, (v) => ({
-        message: `schedule.end_at must be an ISO-8601 date-time with a timezone, got "${v}"`,
-      }))
+      .refine(isIsoDateTime, {
+        error: (issue) =>
+          `schedule.end_at must be an ISO-8601 date-time with a timezone, got "${String(issue.input)}"`,
+      })
       .optional(),
     deliver: ScheduleDeliverySchema.optional(),
     deliver_format: z.enum(["text", "markdown"]).optional(),

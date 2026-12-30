@@ -92,7 +92,7 @@ const ReplySchema = z.object({
   text: z.string().default(""),
   tool_calls: z.array(z.object({ name: z.string(), input_json: z.string() })).default([]),
 });
-const ToolInputSchema = z.record(z.unknown());
+const ToolInputSchema = z.record(z.string(), z.unknown());
 
 /**
  * Pull the reply object out of a model's text, tolerating a Markdown code

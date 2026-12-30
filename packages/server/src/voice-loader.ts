@@ -22,7 +22,7 @@ export const VoiceSpecSchema = z
     /** Registry key, such as `github`. */
     voice: z.string().min(1),
     /** Options for the voice's constructor, credentials included. Validated by the voice. */
-    options: z.record(z.unknown()).default({}),
+    options: z.record(z.string(), z.unknown()).default({}),
     /** Tools to keep. Absent means every tool the voice has. */
     only: z.array(z.string().min(1)).min(1).optional(),
   })

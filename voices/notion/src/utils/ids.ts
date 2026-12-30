@@ -60,7 +60,7 @@ export function normaliseNotionId(value: string): string | undefined {
  * @param what - What the id names, for the parameter's description and the refusal.
  * @returns The zod schema, whose parsed value is the dashed id.
  */
-export function notionIdSchema(what: string): z.ZodType<string, z.ZodTypeDef, string> {
+export function notionIdSchema(what: string): z.ZodType<string, string> {
   return z
     .string()
     .min(1)

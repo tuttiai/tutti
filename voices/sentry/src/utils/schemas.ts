@@ -33,7 +33,7 @@ export const IssueSchema = z
     project: ProjectRefSchema,
     firstRelease: ReleaseRefSchema.nullish(),
     lastRelease: ReleaseRefSchema.nullish(),
-    stats: z.record(z.array(z.tuple([z.number(), z.number()]).rest(z.unknown()))).nullish(),
+    stats: z.record(z.string(), z.array(z.tuple([z.number(), z.number()]).rest(z.unknown()))).nullish(),
   })
   .passthrough();
 
@@ -127,7 +127,7 @@ export const BreadcrumbsDataSchema = z.object({
         category: z.string().nullish(),
         level: z.string().nullish(),
         message: z.string().nullish(),
-        data: z.record(z.unknown()).nullish(),
+        data: z.record(z.string(), z.unknown()).nullish(),
       })
       .passthrough(),
   ),

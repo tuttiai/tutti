@@ -104,12 +104,19 @@ function resolveFocus(entries: readonly string[], files: readonly string[]): Foc
   const focusFiles = new Set<string>();
   const idents = new Set<string>();
   for (const raw of entries) {
-    const entry = raw.replace(/^\.\//, "").replace(/\/+$/, "");
+    const entry = withoutTrailingSlashes(raw.replace(/^\.\//, ""));
     const hits = files.filter((f) => f === entry || f.endsWith("/" + entry));
     hits.forEach((f) => focusFiles.add(f));
     if (hits.length === 0) idents.add(entry);
   }
   return { files: focusFiles, idents };
+}
+
+/** The entry without trailing slashes. A loop, because `/\/+$/` backtracks quadratically on a run of slashes. */
+function withoutTrailingSlashes(entry: string): string {
+  let end = entry.length;
+  while (end > 0 && entry.charAt(end - 1) === "/") end -= 1;
+  return entry.slice(0, end);
 }
 
 function personalisation(tagged: readonly TaggedFile[], focus: Focus): Map<string, number> {

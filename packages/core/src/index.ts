@@ -240,6 +240,7 @@ export { PermissionGuard } from "./permission-guard.js";
 export { PromptGuard } from "./prompt-guard.js";
 export { TokenBudget, PRICING } from "./token-budget.js";
 export { validateScore } from "./score-schema.js";
+export { toolInputSchema } from "./tool-schema.js";
 
 // Checkpoint persistence
 export type {

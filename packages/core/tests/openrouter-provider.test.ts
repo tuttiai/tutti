@@ -212,6 +212,28 @@ describe("OpenRouterProvider", () => {
       });
     });
 
+    it("drops a custom-tool call, which no tool declared, and keeps the function calls beside it", async () => {
+      createSpy.mockResolvedValue({
+        id: "gen-test-1",
+        choices: [
+          {
+            message: {
+              content: "",
+              tool_calls: [
+                { id: "call_custom", type: "custom", custom: { name: "grammar", input: "anything" } },
+                { id: "call_fn", type: "function", function: { name: "search", arguments: '{"q":"tutti"}' } },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+        usage: baseUsage,
+      });
+      const provider = new OpenRouterProvider({ api_key: "k" });
+      const result = await provider.chat(baseRequest);
+      expect(result.content).toEqual([{ type: "tool_use", id: "call_fn", name: "search", input: { q: "tutti" } }]);
+    });
+
     it("surfaces OpenRouter cost via usage.cost_usd", async () => {
       createSpy.mockResolvedValue(chatResponse());
       const provider = new OpenRouterProvider({ api_key: "k" });

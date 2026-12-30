@@ -482,8 +482,7 @@ export interface AgentConfig {
    * schema. The runtime appends a JSON-schema instruction to the system
    * prompt and retries on parse failure up to {@link maxRetries} times.
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  outputSchema?: ZodType<unknown, any, any>;
+  outputSchema?: ZodType<unknown, unknown>;
   /**
    * Maximum validation retries for structured output (default 3).
    * Only used when {@link outputSchema} is set.

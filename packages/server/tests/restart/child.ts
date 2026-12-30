@@ -72,7 +72,7 @@ function lineWatcher(child: ChildProcess): (msg: string) => Promise<Record<strin
     for (const text of lines) {
       let line: Record<string, unknown>;
       try {
-        line = z.record(z.unknown()).parse(JSON.parse(text));
+        line = z.record(z.string(), z.unknown()).parse(JSON.parse(text));
       } catch {
         continue;
       }

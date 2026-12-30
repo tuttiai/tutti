@@ -114,7 +114,10 @@ export function handleInbound(
   }
   const parsed = InboundFrameSchema.safeParse(json);
   if (!parsed.success) {
-    const unknownType = parsed.error.issues.some((issue) => issue.code === "invalid_union_discriminator");
+    // Zod 4 reports an unknown discriminator as an invalid_union on the discriminator itself.
+    const unknownType = parsed.error.issues.some(
+      (issue) => issue.code === "invalid_union" && issue.path.length === 1 && issue.path[0] === "type",
+    );
     send(socket, { type: "error", message: unknownType ? "Unknown frame type." : "Invalid frame." });
     return;
   }

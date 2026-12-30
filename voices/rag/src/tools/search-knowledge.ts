@@ -16,7 +16,7 @@ const parameters = z.object({
     .optional()
     .describe("Fuse BM25 + semantic ranking via RRF"),
   filter: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe("Metadata equality filter (AND-combined)"),
 });
