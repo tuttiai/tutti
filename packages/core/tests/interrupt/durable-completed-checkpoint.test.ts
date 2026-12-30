@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentConfig } from "@tuttiai/types";
 
 import { createMockProvider, textResponse } from "../helpers/mock-provider.js";
-import { countEvents, freezeHost } from "./host-pause.js";
+import { countEvents, freezeHost, heldProvider } from "./host-pause.js";
 import { bootAgent, countingVoice, memoryStores, toolCalls, workerAgent, type Counts, type Stores } from "./restart-fixture.js";
 
 beforeEach(() => {
@@ -65,6 +65,23 @@ describe("a durable run that has not completed", () => {
     first.events.on("agent:start", (e) => (session_id = e.session_id));
 
     await expect(first.run("worker", "go")).rejects.toThrow("No more mock responses");
+    await expectResumed(stores, durable, session_id, c);
+  });
+
+  it("keeps its checkpoint when its caller aborts it, so the session can resume it", async () => {
+    const stores = memoryStores();
+    const c: Counts = { safe_tool: 0, danger_tool: 0, slow_tool: 0 };
+    const durable = workerAgent(countingVoice(c), { durable: true });
+    const { provider, held } = heldProvider([toolCalls("safe_tool"), textResponse("never sent")], 1);
+    const first = bootAgent(stores, provider, durable);
+    const controller = new AbortController();
+    let session_id = "";
+    first.events.on("agent:start", (e) => (session_id = e.session_id));
+    const run = first.run("worker", "go", undefined, { signal: controller.signal });
+
+    await held;
+    controller.abort("client went away");
+    await expect(run).rejects.toThrow();
     await expectResumed(stores, durable, session_id, c);
   });
 });
