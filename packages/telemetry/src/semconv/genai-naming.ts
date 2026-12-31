@@ -18,6 +18,8 @@ interface GenAiKindRule {
   readonly renames: ReadonlyMap<string, string>;
   /** Legacy keys copied to a GenAI key, the legacy key kept as well. */
   readonly copies: ReadonlyMap<string, string>;
+  /** Legacy millisecond keys replaced by a GenAI key in seconds. */
+  readonly seconds: ReadonlyMap<string, string>;
   /** Legacy keys left out because they carry content. */
   readonly drops: ReadonlySet<string>;
 }
@@ -31,6 +33,7 @@ const RULES: Partial<Record<SpanKind, GenAiKindRule>> = {
       ["model", GEN_AI.REQUEST_MODEL],
     ]),
     copies: new Map([["session_id", GEN_AI.CONVERSATION_ID]]),
+    seconds: new Map(),
     drops: new Set(),
   },
   llm: {
@@ -44,6 +47,7 @@ const RULES: Partial<Record<SpanKind, GenAiKindRule>> = {
       ["cache_creation_tokens", GEN_AI.USAGE_CACHE_CREATION_INPUT_TOKENS],
     ]),
     copies: new Map(),
+    seconds: new Map([["time_to_first_chunk_ms", GEN_AI.RESPONSE_TIME_TO_FIRST_CHUNK]]),
     drops: new Set(),
   },
   tool: {
@@ -51,6 +55,7 @@ const RULES: Partial<Record<SpanKind, GenAiKindRule>> = {
     nameFrom: "tool_name",
     renames: new Map([["tool_name", GEN_AI.TOOL_NAME]]),
     copies: new Map(),
+    seconds: new Map(),
     drops: new Set(["tool_input", "tool_output"]),
   },
 };
@@ -66,6 +71,11 @@ function isEmittable(value: AttributeValue | undefined): value is AttributeValue
   return nonBlank(value) !== undefined;
 }
 
+/** A duration worth emitting: a finite, non-negative number. */
+function isDuration(value: AttributeValue | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 /** Build the GenAI attribute set from the legacy one, in a stable order. */
 function toGenAiAttributes(legacy: Attributes, rule: GenAiKindRule, span: TuttiSpan): Attributes {
   const entries: Array<[string, AttributeValue | undefined]> = [
@@ -76,6 +86,11 @@ function toGenAiAttributes(legacy: Attributes, rule: GenAiKindRule, span: TuttiS
     const renamed = rule.renames.get(key);
     if (renamed !== undefined) {
       if (isEmittable(value)) entries.push([renamed, value]);
+      continue;
+    }
+    const inSeconds = rule.seconds.get(key);
+    if (inSeconds !== undefined) {
+      if (isDuration(value)) entries.push([inSeconds, value / 1000]);
       continue;
     }
     const copied = rule.copies.get(key);
@@ -91,7 +106,8 @@ function toGenAiAttributes(legacy: Attributes, rule: GenAiKindRule, span: TuttiS
  * OpenTelemetry GenAI semantic-convention names (`invoke_agent {agent}`,
  * `chat {model}`, `execute_tool {tool}`) and `gen_ai.*` attributes
  * (checked against semantic conventions 1.43.0, GenAI in Development
- * status). Legacy keys with a GenAI equivalent are replaced, tool input and
+ * status). Legacy keys with a GenAI equivalent are replaced (a millisecond duration
+ * becomes seconds, as the convention measures it), tool input and
  * output are left out, and every other attribute, including `tutti.kind`,
  * is kept. A blank or missing name gives the bare operation as the span
  * name. A failed span gets `error.type` `_OTHER`. Guardrail and checkpoint

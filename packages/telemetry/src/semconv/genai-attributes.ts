@@ -28,6 +28,14 @@ export const GEN_AI_ATTRIBUTES = {
   USAGE_CACHE_READ_INPUT_TOKENS: "gen_ai.usage.cache_read.input_tokens",
   /** Input tokens written to the provider's prompt cache. */
   USAGE_CACHE_CREATION_INPUT_TOKENS: "gen_ai.usage.cache_creation.input_tokens",
+  /**
+   * Seconds from issuing the request to the first chunk of a streamed
+   * response. A span attribute in semantic conventions 1.43.0; Tutti fills
+   * it from `time_to_first_chunk_ms`, converted to seconds. Time to first
+   * token has no span attribute in 1.43.0 (only the
+   * `gen_ai.server.time_to_first_token` metric), so it has no key here.
+   */
+  RESPONSE_TIME_TO_FIRST_CHUNK: "gen_ai.response.time_to_first_chunk",
   /** Name of the tool the span executed. */
   TOOL_NAME: "gen_ai.tool.name",
   /** Class of error a failed span ended with. */
