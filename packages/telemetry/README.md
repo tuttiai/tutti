@@ -134,10 +134,10 @@ new OTLPExporter({ endpoint: "http://localhost:4318/v1/traces", semconv: "genai"
 | Kind | Exported name | GenAI attributes |
 |---|---|---|
 | `agent` | `invoke_agent {agent_id}` | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `gen_ai.request.model` |
-| `llm` | `chat {model}` | `gen_ai.operation.name=chat`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens` |
+| `llm` | `chat {model}` | `gen_ai.operation.name=chat`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.response.time_to_first_chunk` |
 | `tool` | `execute_tool {tool_name}` | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` |
 
-- The `gen_ai.*` keys replace `agent_id`, `model`, `prompt_tokens`, `completion_tokens`, the two cache counts and `tool_name`. Other attributes (`session_id`, `total_tokens`, `cost_usd`, `router_*`, `tutti.kind`) stay.
+- The `gen_ai.*` keys replace `agent_id`, `model`, `prompt_tokens`, `completion_tokens`, the two cache counts and `tool_name`. `time_to_first_chunk_ms` becomes `gen_ai.response.time_to_first_chunk`, in seconds. Other attributes (`session_id`, `total_tokens`, `cost_usd`, `time_to_first_token_ms`, `router_*`, `tutti.kind`) stay.
 - `tool_input` and `tool_output` are left out. No prompt, completion or tool content is ever sent.
 - A missing name gives the bare operation (`chat`) and leaves its attribute out. A reported `0` token count is kept; an unreported one is left out.
 - A failed span gets `error.type=_OTHER`. Guardrail and checkpoint spans are sent as before.
@@ -170,10 +170,23 @@ The runtime emits these span names automatically:
 | Name | Kind | Key attributes |
 |---|---|---|
 | `agent.run` | `agent` | `agent_id`, `session_id`, `model` |
-| `llm.completion` | `llm` | `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd` |
+| `llm.completion` | `llm` | `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`, and on streamed calls `time_to_first_chunk_ms`, `time_to_first_token_ms` |
 | `tool.call` | `tool` | `tool_name`, `tool_input`, `tool_output` |
 | `guardrail` | `guardrail` | `guardrail_name`, `guardrail_action` (`pass`/`redact`/`block`) |
 | `checkpoint` | `checkpoint` | `session_id` |
+
+### Time to first chunk and first token
+
+Streamed LLM calls (`streaming: true` on the agent) carry two latency fields on their `llm.completion` span, in whole milliseconds:
+
+- `time_to_first_chunk_ms`: from the moment the provider request was issued to the first stream chunk of any kind (text, tool call or usage).
+- `time_to_first_token_ms`: from the same moment to the first chunk carrying non-empty text. A reply made only of tool calls leaves it unset.
+
+Zero is the start of the provider request on a monotonic clock, not the start of the span. When a call is retried, each attempt starts its own clock, and the attempt that produced the chunks sets the values. A call that does not stream leaves both fields unset, never `0`. A stream that fails keeps what it measured before the failure.
+
+The times are taken on Tutti's stream chunks, not on raw network events, so they show what the agent saw: the Anthropic provider sends a tool call only once its whole block has arrived, and the CLI providers, which buffer their output, show a time to first token close to the whole call.
+
+With `semconv: "genai"`, `time_to_first_chunk_ms` is sent as `gen_ai.response.time_to_first_chunk`, in seconds as the convention measures it. Semantic conventions 1.43.0 define no span attribute for time to first token (only the `gen_ai.server.time_to_first_token` metric), so `time_to_first_token_ms` keeps its name in both modes.
 
 ## CLI
 

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+**Streamed LLM calls record time to first chunk and time to first token** (`@tuttiai/core`, `@tuttiai/telemetry`). The `llm.completion` span of a streamed call now carries `time_to_first_chunk_ms` and `time_to_first_token_ms`, in whole milliseconds from the start of the provider request, so a trace shows how long a user waited before anything arrived as well as the whole call. The first chunk is any stream chunk; the first token is the first chunk with non-empty text, so a reply made only of tool calls leaves it unset. A call that does not stream leaves both unset rather than `0`, a retried call is timed from the attempt that produced the chunks, and a stream that fails keeps what it measured. With `semconv: "genai"`, `OTLPExporter` sends the chunk time as `gen_ai.response.time_to_first_chunk` in seconds (semantic conventions 1.43.0), now in `GEN_AI_ATTRIBUTES` as `RESPONSE_TIME_TO_FIRST_CHUNK`; the conventions have no span attribute for time to first token, so it keeps its name. Additive: no existing API changes, and spans without the fields export exactly as before.
+
 ## v0.27.0 - zod 4, Codex and Gemini CLI providers, six new voices (2026-12-30)
 
 Released as `@tuttiai/cli` 0.24.0, `@tuttiai/core` 0.24.0, `@tuttiai/deploy` 0.3.0, `@tuttiai/discord` 0.2.0, `@tuttiai/email` 0.2.0, `@tuttiai/filesystem` 0.2.0, `@tuttiai/github` 0.3.0, `@tuttiai/inbox` 0.2.0, `@tuttiai/knowledge` 0.2.0, `@tuttiai/linear` 0.2.0, `@tuttiai/mcp` 0.2.0, `@tuttiai/metabase` 0.2.0, `@tuttiai/notion` 0.2.0, `@tuttiai/playwright` 0.2.0, `@tuttiai/postgres` 0.2.0, `@tuttiai/rag` 0.2.0, `@tuttiai/realtime` 0.2.0, `@tuttiai/router` 0.2.0, `@tuttiai/sandbox` 0.2.0, `@tuttiai/sender` 0.2.0, `@tuttiai/sentry` 0.2.0, `@tuttiai/server` 0.6.0, `@tuttiai/skills` 0.2.0, `@tuttiai/slack` 0.2.0, `@tuttiai/stripe` 0.2.0, `@tuttiai/telegram` 0.2.0, `@tuttiai/telemetry` 0.5.0, `@tuttiai/twitter` 0.2.0, `@tuttiai/types` 0.14.0, `@tuttiai/web` 0.2.0, `@tuttiai/whatsapp` 0.2.0, `tutti-ai` 0.27.0. `@tuttiai/knowledge`, `linear`, `metabase`, `notion`, `sender` and `sentry` are published for the first time.
