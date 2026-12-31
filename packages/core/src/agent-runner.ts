@@ -13,6 +13,7 @@ import type {
   RunContext,
   SessionStore,
   StopReason,
+  StreamChunk,
   Tool,
   ToolContext,
   ToolDefinition,
@@ -30,6 +31,7 @@ import { SecretsManager } from "./secrets.js";
 import { answerUnrunToolCalls, askForFinalAnswer, stoppedMidWork } from "./final-answer.js";
 import { abortable, abortError, raceAbort, throwIfAborted, withSignal } from "./run-abort.js";
 import { isRetryableProviderError, MAX_RETRY_AFTER_SECONDS } from "./providers/provider-errors.js";
+import { timeStream } from "./providers/stream-timing.js";
 import { scopeFor, toolCallScope } from "./delegation/tool-call-scope.js";
 import { modelJsonSchema, toolInputSchema } from "./tool-schema.js";
 import { callContext } from "./tool-call-context.js";
@@ -962,7 +964,7 @@ export class AgentRunner {
           async () => {
             const r = await abortable(signal, () => withRetry(() =>
               agent.streaming
-                ? this.streamToResponse(routerScope, call, session.id)
+                ? this.streamTimedToResponse(routerScope, call, session.id)
                 : this.callProviderChat(routerScope, call, budget),
             signal));
             // For `model: 'auto'`, mirror the SmartProvider's chosen
@@ -1481,7 +1483,23 @@ export class AgentRunner {
     sessionId: string,
   ): Promise<ChatResponse> {
     return this.routerContext.run(scope, async () => {
-      return this.streamToResponseInner(scope.agent_name, sessionId, request);
+      return this.streamToResponseInner(scope.agent_name, sessionId, this.provider.stream(request));
+    });
+  }
+
+  /**
+   * As {@link streamToResponse}, and also record time to first chunk and
+   * time to first token on the open `llm.completion` span. Only the turn
+   * loop's call, which runs inside that span, may use it.
+   */
+  private async streamTimedToResponse(
+    scope: RouterScope,
+    request: ChatRequest,
+    sessionId: string,
+  ): Promise<ChatResponse> {
+    return this.routerContext.run(scope, async () => {
+      const chunks = timeStream(this.provider.stream(request), setActiveLlmAttributes);
+      return this.streamToResponseInner(scope.agent_name, sessionId, chunks);
     });
   }
 
@@ -1493,14 +1511,14 @@ export class AgentRunner {
   private async streamToResponseInner(
     agentName: string,
     sessionId: string,
-    request: ChatRequest,
+    chunks: AsyncIterable<StreamChunk>,
   ): Promise<ChatResponse> {
     const content: ContentBlock[] = [];
     let textBuffer = "";
     let usage: TokenUsage = { input_tokens: 0, output_tokens: 0 };
     let stopReason: StopReason = "end_turn";
 
-    for await (const chunk of this.provider.stream(request)) {
+    for await (const chunk of chunks) {
       if (chunk.type === "text" && chunk.text) {
         textBuffer += chunk.text;
         this.events.emit({

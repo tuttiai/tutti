@@ -62,6 +62,21 @@ export interface TuttiSpanAttributes {
   cache_creation_tokens?: number;
   /** Estimated cost of the LLM call in USD. */
   cost_usd?: number;
+  /**
+   * Whole milliseconds from the moment the provider request was issued to
+   * the first stream chunk of any kind (text, tool call or usage). Set only
+   * on streamed calls; a call that does not stream leaves it unset, never 0.
+   * When the call is retried, it is measured from the start of the attempt
+   * that produced the chunk.
+   */
+  time_to_first_chunk_ms?: number;
+  /**
+   * Whole milliseconds from the moment the provider request was issued to
+   * the first stream chunk carrying non-empty text. Set only on streamed
+   * calls, and left unset when the stream carries no text (a reply made of
+   * tool calls only); never 0 in place of a missing value.
+   */
+  time_to_first_token_ms?: number;
 
   // ---------------------------------------------------------------- router
   /**
