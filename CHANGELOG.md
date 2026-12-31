@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+**ws moves from 8.23.1 to 8.23.4 in the lockfile, clearing four high advisories** (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525). Every package that pulls in ws (`@tuttiai/server`, openai, discord.js and others) asks for `^8`, so only the lockfile changes and no manifest does.
+
 ## v0.27.0 - zod 4, Codex and Gemini CLI providers, six new voices (2026-12-30)
 
 Released as `@tuttiai/cli` 0.24.0, `@tuttiai/core` 0.24.0, `@tuttiai/deploy` 0.3.0, `@tuttiai/discord` 0.2.0, `@tuttiai/email` 0.2.0, `@tuttiai/filesystem` 0.2.0, `@tuttiai/github` 0.3.0, `@tuttiai/inbox` 0.2.0, `@tuttiai/knowledge` 0.2.0, `@tuttiai/linear` 0.2.0, `@tuttiai/mcp` 0.2.0, `@tuttiai/metabase` 0.2.0, `@tuttiai/notion` 0.2.0, `@tuttiai/playwright` 0.2.0, `@tuttiai/postgres` 0.2.0, `@tuttiai/rag` 0.2.0, `@tuttiai/realtime` 0.2.0, `@tuttiai/router` 0.2.0, `@tuttiai/sandbox` 0.2.0, `@tuttiai/sender` 0.2.0, `@tuttiai/sentry` 0.2.0, `@tuttiai/server` 0.6.0, `@tuttiai/skills` 0.2.0, `@tuttiai/slack` 0.2.0, `@tuttiai/stripe` 0.2.0, `@tuttiai/telegram` 0.2.0, `@tuttiai/telemetry` 0.5.0, `@tuttiai/twitter` 0.2.0, `@tuttiai/types` 0.14.0, `@tuttiai/web` 0.2.0, `@tuttiai/whatsapp` 0.2.0, `tutti-ai` 0.27.0. `@tuttiai/knowledge`, `linear`, `metabase`, `notion`, `sender` and `sentry` are published for the first time.
