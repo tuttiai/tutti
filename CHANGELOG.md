@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+**The `@tuttiai/server` test suite no longer fails a different set of tests on each run on a host with little memory** (`server`, tests only). Vitest started one fork per CPU, and each server test fork peaks at about 350 MB (about 530 MB for the voice registry test, which imports all 21 voices), so on a 1.3 GB host the kernel killed forks and the rest timed out. The suite now runs at most two workers, which peak at about 1.2 GB. No test, timeout or source file changes.
+
 ## v0.27.0 - zod 4, Codex and Gemini CLI providers, six new voices (2026-12-30)
 
 Released as `@tuttiai/cli` 0.24.0, `@tuttiai/core` 0.24.0, `@tuttiai/deploy` 0.3.0, `@tuttiai/discord` 0.2.0, `@tuttiai/email` 0.2.0, `@tuttiai/filesystem` 0.2.0, `@tuttiai/github` 0.3.0, `@tuttiai/inbox` 0.2.0, `@tuttiai/knowledge` 0.2.0, `@tuttiai/linear` 0.2.0, `@tuttiai/mcp` 0.2.0, `@tuttiai/metabase` 0.2.0, `@tuttiai/notion` 0.2.0, `@tuttiai/playwright` 0.2.0, `@tuttiai/postgres` 0.2.0, `@tuttiai/rag` 0.2.0, `@tuttiai/realtime` 0.2.0, `@tuttiai/router` 0.2.0, `@tuttiai/sandbox` 0.2.0, `@tuttiai/sender` 0.2.0, `@tuttiai/sentry` 0.2.0, `@tuttiai/server` 0.6.0, `@tuttiai/skills` 0.2.0, `@tuttiai/slack` 0.2.0, `@tuttiai/stripe` 0.2.0, `@tuttiai/telegram` 0.2.0, `@tuttiai/telemetry` 0.5.0, `@tuttiai/twitter` 0.2.0, `@tuttiai/types` 0.14.0, `@tuttiai/web` 0.2.0, `@tuttiai/whatsapp` 0.2.0, `tutti-ai` 0.27.0. `@tuttiai/knowledge`, `linear`, `metabase`, `notion`, `sender` and `sentry` are published for the first time.
