@@ -62,33 +62,28 @@ export function buildDevcontainer(manifest: DeployManifest): string {
 }
 
 /**
+ * Idle minutes before Daytona stops the sandbox, passed to `daytona create`
+ * as `--auto-stop` (the Daytona CLI reads it in minutes).
+ */
+const IDLE_AUTO_STOP_MINUTES = 5;
+
+/**
  * Build the `.daytona/snapshots.yaml` file contents.
  *
- * WARNING: the field names below (`idle_minutes_until_hibernate`,
- * `auto_resume`) are NOT verified against the current Daytona OSS or
- * Sandbox config schema — Daytona's hibernation knobs are normally set via
- * the SDK / `daytona sandbox create` flags, not a checked-in YAML. The file
- * is emitted because the deploy spec calls for it, but it may be silently
- * ignored by the platform.
- *
- * TODO(#67): replace with `daytona sandbox create --auto-stop 5
- * --auto-archive 5` invocation in `daytona.sh` once the canonical hibernation
- * mechanism is confirmed against current Daytona docs
- * (https://github.com/tuttiai/tutti/issues/67).
+ * The file holds comments only. Hibernation is set by the
+ * `daytona create --auto-stop` flag in `daytona.sh` (see
+ * {@link buildDaytonaScript}), because Daytona reads the auto-stop interval
+ * from the create request, not from a checked-in YAML. Daytona has no
+ * auto-resume setting: a stopped sandbox is started again with
+ * `daytona start`. The file is still emitted so the bundle layout is
+ * unchanged.
  */
 export function buildSnapshotsYaml(): string {
   const lines: string[] = [
-    "# UNVERIFIED SCHEMA — these field names have not been validated against",
-    "# the current Daytona OSS or Daytona Sandbox config format. Hibernation",
-    "# is normally configured via the SDK or `daytona sandbox create` flags,",
-    "# not a checked-in YAML. This file is emitted because the deploy spec",
-    "# requests it; treat it as a placeholder until the schema is confirmed.",
-    // TODO(#67): move hibernation config into daytona.sh CLI flags.
-    "# Daytona may ignore idle_minutes_until_hibernate and auto_resume: check",
-    "# auto-stop and hibernation in your Daytona sandbox settings.",
-    "# Follow-up: https://github.com/tuttiai/tutti/issues/67",
-    "idle_minutes_until_hibernate: 5",
-    "auto_resume: true",
+    "# Hibernation is not configured in this file.",
+    `# daytona.sh runs \`daytona create --auto-stop ${String(IDLE_AUTO_STOP_MINUTES)}\`, so Daytona`,
+    `# stops the sandbox after ${String(IDLE_AUTO_STOP_MINUTES)} idle minutes. Start it again with`,
+    "# `daytona start <sandbox>`.",
     "",
   ];
   return lines.join("\n");
@@ -123,6 +118,10 @@ export function buildDaytonaGitignore(): string {
  * and starts `tutti-ai serve` over SSH. Mirrors the modal/fly deploy.sh
  * style: `set -euo pipefail`, single user-runnable script.
  *
+ * The create command sets hibernation: `--auto-stop 5` stops the sandbox
+ * after 5 idle minutes. `daytona create` is the Daytona CLI's shortcut for
+ * `daytona sandbox create`.
+ *
  * The script assumes the user runs it from the bundle root and that the
  * Daytona CLI clones the parent folder as a workspace named after
  * `manifest.name`. If the user clones into a differently-named directory,
@@ -135,13 +134,13 @@ export function buildDaytonaScript(manifest: DeployManifest): string {
     "#!/usr/bin/env bash",
     "set -euo pipefail",
     "",
-    "# Create a Daytona workspace from this directory (no IDE auto-open),",
+    `# Create a Daytona sandbox that stops after ${String(IDLE_AUTO_STOP_MINUTES)} idle minutes,`,
     "# then SSH in and start the Tutti server.",
     "# Edit WORKSPACE_DIR if you cloned into a folder name different from the",
     "# deployment name — devcontainers mount at /workspaces/<host-folder>.",
     `WORKSPACE_DIR="${workspaceDir}"`,
     "",
-    "daytona create --no-ide",
+    `daytona create --auto-stop ${String(IDLE_AUTO_STOP_MINUTES)}`,
     `daytona ssh -- tutti-ai serve --score "$WORKSPACE_DIR/tutti.score.ts"`,
     "",
   ];
@@ -181,7 +180,7 @@ export async function generateDaytonaBundle(
   log.info(
     `Generated Daytona bundle for "${manifest.name}" at ${outDir}:\n` +
       "  - .devcontainer/devcontainer.json\n" +
-      "  - .daytona/snapshots.yaml (schema unverified)\n" +
+      "  - .daytona/snapshots.yaml (notes only)\n" +
       "  - .gitignore\n" +
       "  - daytona.sh\n" +
       "Next: cd " + outDir + " && ./daytona.sh",

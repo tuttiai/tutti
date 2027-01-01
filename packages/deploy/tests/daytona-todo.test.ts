@@ -42,24 +42,24 @@ afterAll(() => {
 });
 
 describe("Daytona generated text carries no TODO (#67)", () => {
-  it("snapshots.yaml has no TODO and links the tracked issue in full", () => {
+  it("snapshots.yaml has no TODO and no link to the tracked issue", () => {
     const yaml = buildSnapshotsYaml();
     expect(yaml).not.toMatch(/todo/i);
-    expect(yaml).toContain(ISSUE_URL);
-    expect(yaml).toContain("idle_minutes_until_hibernate and auto_resume");
-    expect(yaml).toContain("hibernation in your Daytona sandbox settings");
+    expect(yaml).not.toContain(ISSUE_URL);
+    expect(yaml).not.toContain("Follow-up");
   });
 
-  it("snapshots.yaml keeps the same keys and values; only comments changed", () => {
+  it("snapshots.yaml carries no keys; hibernation moved to daytona.sh", () => {
     const data = buildSnapshotsYaml()
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
-    expect(data).toEqual(["idle_minutes_until_hibernate: 5", "auto_resume: true"]);
+    expect(data).toEqual([]);
+    expect(buildDaytonaScript(manifest())).toContain("daytona create --auto-stop 5");
   });
 
   it("does not write the bare #67, which would point at the buyer's own issue", () => {
-    const withoutUrl = buildSnapshotsYaml().split(ISSUE_URL).join("");
-    expect(withoutUrl).not.toContain("#67");
+    expect(buildSnapshotsYaml()).not.toContain("#67");
+    expect(buildDaytonaScript(manifest())).not.toContain("#67");
   });
 
   it("daytona.sh has no TODO for any deployment name", () => {
@@ -84,15 +84,21 @@ describe("Daytona generated text carries no TODO (#67)", () => {
     }
   });
 
-  it("every TODO in the daytona.ts source is tracked as TODO(#67)", () => {
+  it("the daytona.ts source has no TODO and no link to #67 left", () => {
     const source = readFileSync(
       resolve(import.meta.dirname, "../src/targets/daytona.ts"),
       "utf-8",
     );
-    const all = source.match(/\bTODO\b/gi) ?? [];
-    const tracked = source.match(/\bTODO\(#67\)/g) ?? [];
-    expect(all.length).toBeGreaterThan(0);
-    expect(tracked.length).toBe(all.length);
-    expect(source).not.toContain("TODO(deploy/daytona)");
+    expect(source.match(/\bTODO\b/gi) ?? []).toEqual([]);
+    expect(source).not.toContain("issues/67");
+  });
+
+  it("no generated file links to #67", async () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "tutti-deploy-daytona-link-"));
+    created.push(dir);
+    await generateDaytonaBundle(manifest(), dir);
+    for (const file of listFiles(dir)) {
+      expect(readFileSync(resolve(dir, file), "utf-8"), file).not.toContain("issues/67");
+    }
   });
 });
