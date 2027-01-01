@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-Tutti ships a deploy bundler, `@tuttiai/deploy`, and a CLI front-end on it. One command takes a score from `tutti-ai run` to a running service on your platform of choice. The bundle includes whatever the target needs (a Dockerfile + `docker-compose.yml` for the container targets, a `modal_app.py` for Modal, a devcontainer + snapshot config for Daytona), generated from a `DeployConfig` block on your agent.
+Tutti ships a deploy bundler, `@tuttiai/deploy`, and a CLI front-end on it. One command takes a score from `tutti-ai run` to a running service on your platform of choice. The bundle includes whatever the target needs (a Dockerfile + `docker-compose.yml` for the container targets, a `modal_app.py` for Modal, a devcontainer and a `daytona.sh` for Daytona), generated from a `DeployConfig` block on your agent.
 
 v0.26 adds two serverless targets, **Modal** (scale-to-zero functions) and **Daytona** (always-warm dev sandboxes), alongside the original Docker / Railway / Fly. Cloudflare Workers is recognised as a `DeployTarget` value but no bundler ships yet; the CLI errors loudly rather than half-deploying.
 
@@ -81,7 +81,7 @@ Tutti generates the bundle in `./tutti-deploy/`, writes `.env.deploy.example`, a
 | `railway` | All Docker files + `railway.json` | `railway up` |
 | `fly` | All Docker files + `fly.toml` | `fly deploy` |
 | `modal` | `modal_app.py`, `tutti.score.ts`, `.env.modal.example`, `deploy.sh` | `modal deploy modal_app.py` |
-| `daytona` | `.devcontainer/devcontainer.json`, `.daytona/snapshots.yaml`, `.gitignore`, `daytona.sh` | `daytona create --no-ide` |
+| `daytona` | `.devcontainer/devcontainer.json`, `.daytona/snapshots.yaml`, `.gitignore`, `daytona.sh` | `daytona create --auto-stop 5` |
 
 The Docker bundle runs as non-root user `tutti` (uid 1001), exposes port 3000 (configurable), and includes a healthcheck against the `healthCheck.path` you set. `NODE_OPTIONS --max-old-space-size` is computed from `scale.memory` so the runtime won't OOM under platform-imposed memory caps.
 
@@ -95,7 +95,7 @@ Modal is a **serverless** target: between invocations the function hibernates. A
 
 ### Daytona (always-warm dev environment)
 
-The Daytona bundle stands up a persistent dev environment from `mcr.microsoft.com/devcontainers/typescript-node:22`, installs `tutti-ai` via `postCreateCommand`, and forwards port 3000. After `daytona create` finishes, `daytona.sh` SSHes in and starts `tutti-ai serve`. The emitted `.daytona/snapshots.yaml` requests idle-hibernation (5 min) and auto-resume: its field names are not yet verified against the current Daytona schema, so the file ships with a TODO banner; treat hibernation as best-effort until that's confirmed.
+The Daytona bundle stands up a persistent dev environment from `mcr.microsoft.com/devcontainers/typescript-node:22`, installs `tutti-ai` via `postCreateCommand`, and forwards port 3000. Hibernation is set on the create command: `daytona create --auto-stop 5` stops the sandbox after 5 idle minutes ([Daytona CLI reference](https://www.daytona.io/docs/en/tools/cli/)). Daytona has no auto-resume setting, so start a stopped sandbox again with `daytona start <sandbox>`. After `daytona create` finishes, `daytona.sh` SSHes in and starts `tutti-ai serve`. The bundle still contains `.daytona/snapshots.yaml`, but it holds only a comment pointing at the create flag; Daytona reads no settings from it.
 
 ### Cloudflare Workers (recognised, not yet wired up)
 

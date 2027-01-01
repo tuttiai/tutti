@@ -92,16 +92,21 @@ describe("buildDevcontainer", () => {
 });
 
 describe("buildSnapshotsYaml", () => {
-  it("includes the hibernation knobs requested by the deploy spec", () => {
+  it("carries no hibernation keys, only comments", () => {
     const yaml = buildSnapshotsYaml();
-    expect(yaml).toContain("idle_minutes_until_hibernate: 5");
-    expect(yaml).toContain("auto_resume: true");
+    const data = yaml
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    expect(data).toEqual([]);
+    expect(yaml).not.toContain("idle_minutes_until_hibernate");
+    expect(yaml).not.toContain("auto_resume");
   });
 
-  it("warns that the schema is unverified so users do not assume it works", () => {
+  it("points the user at the auto-stop flag in daytona.sh", () => {
     const yaml = buildSnapshotsYaml();
-    expect(yaml).toContain("UNVERIFIED SCHEMA");
-    expect(yaml).toContain("https://github.com/tuttiai/tutti/issues/67");
+    expect(yaml).toContain("daytona create --auto-stop 5");
+    expect(yaml).toContain("daytona start");
+    expect(yaml).not.toContain("UNVERIFIED SCHEMA");
   });
 });
 
@@ -116,9 +121,14 @@ describe("buildDaytonaGitignore", () => {
 });
 
 describe("buildDaytonaScript", () => {
-  it("creates a workspace without auto-opening an IDE", () => {
+  it("creates the sandbox with a 5-minute idle auto-stop", () => {
     const sh = buildDaytonaScript(baseManifest());
-    expect(sh).toContain("daytona create --no-ide");
+    const createLines = sh.split("\n").filter((l) => l.startsWith("daytona create"));
+    expect(createLines).toEqual(["daytona create --auto-stop 5"]);
+  });
+
+  it("no longer passes --no-ide, which the Daytona CLI rejects", () => {
+    expect(buildDaytonaScript(baseManifest())).not.toContain("--no-ide");
   });
 
   it("starts tutti-ai serve over SSH against the mounted score path", () => {

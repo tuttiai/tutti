@@ -28,25 +28,19 @@ exports[`generateDaytonaBundle > matches the snapshot for a representative manif
   "script": "#!/usr/bin/env bash
 set -euo pipefail
 
-# Create a Daytona workspace from this directory (no IDE auto-open),
+# Create a Daytona sandbox that stops after 5 idle minutes,
 # then SSH in and start the Tutti server.
 # Edit WORKSPACE_DIR if you cloned into a folder name different from the
 # deployment name — devcontainers mount at /workspaces/<host-folder>.
 WORKSPACE_DIR="/workspaces/marketing-agent"
 
-daytona create --no-ide
+daytona create --auto-stop 5
 daytona ssh -- tutti-ai serve --score "$WORKSPACE_DIR/tutti.score.ts"
 ",
-  "snapshots": "# UNVERIFIED SCHEMA — these field names have not been validated against
-# the current Daytona OSS or Daytona Sandbox config format. Hibernation
-# is normally configured via the SDK or \`daytona sandbox create\` flags,
-# not a checked-in YAML. This file is emitted because the deploy spec
-# requests it; treat it as a placeholder until the schema is confirmed.
-# Daytona may ignore idle_minutes_until_hibernate and auto_resume: check
-# auto-stop and hibernation in your Daytona sandbox settings.
-# Follow-up: https://github.com/tuttiai/tutti/issues/67
-idle_minutes_until_hibernate: 5
-auto_resume: true
+  "snapshots": "# Hibernation is not configured in this file.
+# daytona.sh runs \`daytona create --auto-stop 5\`, so Daytona
+# stops the sandbox after 5 idle minutes. Start it again with
+# \`daytona start <sandbox>\`.
 ",
 }
 `;
