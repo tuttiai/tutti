@@ -256,9 +256,11 @@ function planModal(
 /**
  * Build the deploy plan for daytona. Emits a devcontainer bundle
  * (`.devcontainer/devcontainer.json`, `.daytona/snapshots.yaml`, `.gitignore`,
- * `daytona.sh`) into `outDir`, then runs `daytona create --no-ide` from
- * `outDir`. The Tutti server is started over SSH inside the workspace by
- * `daytona.sh`, so the only platform command run from `outDir` is `create`.
+ * `daytona.sh`) into `outDir`, then runs `daytona create --auto-stop 5` from
+ * `outDir`, the same create command as `daytona.sh`, so the sandbox stops
+ * after 5 idle minutes. The Tutti server is started over SSH inside the
+ * workspace by `daytona.sh`, so the only platform command run from `outDir`
+ * is `create`.
  */
 function planDaytona(manifest: DeployManifest, outDir: string): DeployPlan {
   const files: DeployFileStep[] = [
@@ -287,7 +289,7 @@ function planDaytona(manifest: DeployManifest, outDir: string): DeployPlan {
     files,
     commands: [
       {
-        argv: ["daytona", "create", "--no-ide"],
+        argv: ["daytona", "create", "--auto-stop", "5"],
         description: "Create Daytona workspace",
       },
     ],

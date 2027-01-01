@@ -13,6 +13,7 @@ import {
   printSecretsValidation,
   type DeployRunner,
 } from "../../src/commands/deploy.js";
+import { buildDaytonaScript } from "@tuttiai/deploy";
 import type { DeployManifest, SecretsValidationResult } from "@tuttiai/deploy";
 
 function baseManifest(overrides: Partial<DeployManifest> = {}): DeployManifest {
@@ -170,6 +171,35 @@ describe("buildDeployPlan", () => {
     it("declares the fly CLI requirement with an install hint", () => {
       const plan = buildDeployPlan(baseManifest(), "fly", "/tmp/out");
       expect(plan.requiredBinaries[0]?.name).toBe("fly");
+    });
+  });
+
+  describe("daytona", () => {
+    const daytona = (): DeployManifest => baseManifest({ target: "daytona" });
+
+    it("creates the sandbox with a 5-minute idle auto-stop", () => {
+      const plan = buildDeployPlan(daytona(), "daytona", "/tmp/out");
+      expect(plan.commands).toHaveLength(1);
+      expect(plan.commands[0]?.argv).toEqual(["daytona", "create", "--auto-stop", "5"]);
+    });
+
+    it("runs the same create command that daytona.sh runs", () => {
+      const plan = buildDeployPlan(daytona(), "daytona", "/tmp/out");
+      const argv = plan.commands[0]?.argv ?? [];
+      const lines = buildDaytonaScript(daytona()).split("\n");
+      expect(lines).toContain(argv.join(" "));
+    });
+
+    it("writes a snapshots.yaml with no hibernation keys", () => {
+      const plan = buildDeployPlan(daytona(), "daytona", "/tmp/out");
+      const yaml = plan.files.find((f) => f.path.endsWith("snapshots.yaml"));
+      expect(yaml?.contents).not.toContain("idle_minutes_until_hibernate");
+      expect(yaml?.contents).not.toContain("auto_resume");
+    });
+
+    it("refuses a manifest name that could inject shell syntax", () => {
+      const bad = baseManifest({ target: "daytona", name: "x; rm -rf /" });
+      expect(() => buildDeployPlan(bad, "daytona", "/tmp/out")).toThrow();
     });
   });
 });
